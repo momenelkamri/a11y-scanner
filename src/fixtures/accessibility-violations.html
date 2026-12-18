@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Accessibility scanner validation fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Known accessibility violations</h1>
+
+      <img
+        id="image-without-alternative-text"
+        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+      >
+
+      <input id="input-without-accessible-name" type="text">
+
+      <button id="button-without-accessible-name" type="button"></button>
+
+      <p id="low-contrast-text" style="background-color: #ffffff; color: #777777;">
+        This text intentionally has insufficient color contrast.
+      </p>
+
+      <p id="element-with-invalid-aria-attribute" aria-not-a-real-attribute="true">
+        This element intentionally has an invalid ARIA attribute.
+      </p>
+    </main>
+  </body>
+</html>

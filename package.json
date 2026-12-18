@@ -1,0 +1,31 @@
+{
+  "name": "accessibility-scanner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A one-page accessibility scanner powered by Playwright and axe-core.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "scan:a11y": "tsx src/index.ts",
+    "analyze:a11y": "tsx src/analyze.ts",
+    "report:a11y": "tsx src/report.ts",
+    "test": "find src -type f -name '*.test.ts' -print0 | xargs -0 tsx --test",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "axe-core": "^4.11.0",
+    "openai": "^7.56.0",
+    "playwright": "1.62.1",
+    "playwright-core": "1.62.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}
