@@ -27,6 +27,19 @@ an explicitly labeled input, a named button, high contrast text, and a valid
 ARIA reference. The validation treats any violation on this page as an
 unexpected result.
 
+## `shop.ts`
+
+A small Dutch web shop on a local port, used to test complete scans. Start it
+with `npm run testsite`. The expected results are data in the file itself
+(`SHOP_PAGES`, `SHOP_STATES`, `SHOP_KEYBOARD` and `SHOP_UNRELIABLE`), and
+`shop.test.ts` checks them against axe directly, without the scanner.
+
+It covers a cookie wall, a menu, a modal, a mobile-only failure, a repeated
+template failure, a focus trap, invisible focus, slow content, and pages that
+must never count as scanned: empty, error, bot check, hanging and frozen pages.
+The server records every request that is not a GET or HEAD, so tests can prove
+that a scan never submits a form.
+
 ## Limits
 
 The fixtures test specific axe rules and do not establish that the pages are
