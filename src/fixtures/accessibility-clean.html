@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Accessible scanner comparison fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Accessible comparison page</h1>
+
+      <img
+        id="image-with-alternative-text"
+        src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+        alt="A small decorative sample image"
+      >
+
+      <label for="input-with-accessible-name">Your name</label>
+      <input id="input-with-accessible-name" type="text" aria-describedby="name-help">
+      <p id="name-help">Enter the name you want us to use.</p>
+
+      <button id="button-with-accessible-name" type="button">Save name</button>
+
+      <p id="sufficient-contrast-text" style="background-color: #ffffff; color: #17212b;">
+        This text uses a dark foreground on a white background.
+      </p>
+
+      <p id="element-with-valid-aria-attribute" aria-describedby="name-help">
+        This element uses a valid ARIA description reference.
+      </p>
+    </main>
+  </body>
+</html>

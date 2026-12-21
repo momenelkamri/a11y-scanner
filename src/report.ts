@@ -5,8 +5,10 @@ import { dirname, extname, resolve } from "node:path";
 import { isCliEntry } from "./cli-entry.js";
 import {
   accessibilityIssueAnalysisSchema,
+  flagUnsupportedMappingForManualReview,
   readSourceAccessibilityReport,
   sameSelector,
+  validateWcagMapping,
   type AccessibilityIssueAnalysis,
   type SourceAccessibilityReport,
   type SourceViolation,
@@ -101,7 +103,10 @@ function parseAnalysis(value: unknown, report: SourceAccessibilityReport): Analy
       droppedEntries += 1;
       continue;
     }
-    issues.set(issue.ruleId, issue);
+    issues.set(
+      issue.ruleId,
+      flagUnsupportedMappingForManualReview(issue, source.tags ?? []),
+    );
   }
 
   const status = issues.size === 0 && report.results.violations.length > 0
@@ -129,7 +134,10 @@ function filterMatchingAnalyses(
       source !== undefined &&
       issueHasSourceEvidence(parsed.data, source)
     ) {
-      matching.set(ruleId, parsed.data);
+      matching.set(
+        ruleId,
+        flagUnsupportedMappingForManualReview(parsed.data, source.tags ?? []),
+      );
     }
   }
   return matching;
@@ -254,12 +262,22 @@ function renderFinding(
   const title = analysis?.title ?? violation.help ?? violation.id;
   const description = violation.description ?? "No axe-core description was supplied.";
   const criterion = analysis?.wcagMapping.criterion;
+  const mappingValidation = analysis === undefined
+    ? undefined
+    : validateWcagMapping(analysis.wcagMapping, violation.tags ?? []);
   const criterionText = analysis === undefined
     ? "No WCAG criterion or mapping confidence supplied by the AI analysis"
     : criterion === null
       ? `No WCAG criterion identified (${analysis.wcagMapping.confidence} confidence)`
       : `${criterion} (${analysis.wcagMapping.confidence} confidence)`;
   const mappingExplanation = analysis?.wcagMapping.explanation;
+  const mappingReviewText = mappingValidation === undefined
+    ? undefined
+    : mappingValidation.status === "source_tag_match"
+      ? `Axe source tag match: ${mappingValidation.matchingTags.join(", ")}. This does not establish that the criterion applies to the page.`
+      : mappingValidation.status === "unmapped"
+        ? "No WCAG criterion was identified; manual review is required."
+        : "This WCAG mapping is not corroborated by the source axe tags; manual review is required.";
   const impactText = analysis?.potentialUserImpact ?? "Not provided in the AI analysis; assess the impact in context.";
   const remediation = analysis?.suggestedRemediation ?? "No AI-generated remediation suggestion is available; review the axe-core rule guidance.";
   const interpretation = analysis?.explanation;
@@ -275,6 +293,8 @@ function renderFinding(
       <div><dt>${analysis === undefined ? "Potential user impact" : "Potential user impact (AI interpretation)"}</dt><dd>${escapeHtml(impactText)}</dd></div>
       <div><dt>${analysis === undefined ? "WCAG mapping" : "WCAG mapping (AI interpretation)"}</dt><dd>${escapeHtml(criterionText)}${mappingExplanation === undefined ? "" : `<p class="supporting-text">${escapeHtml(mappingExplanation)}</p>`}</dd></div>
       ${analysis === undefined ? "" : `<div><dt>AI-assigned priority</dt><dd>${escapeHtml(analysis.priority)}</dd></div>`}
+      ${mappingReviewText === undefined ? "" : `<div><dt>WCAG mapping validation</dt><dd>${escapeHtml(mappingReviewText)}</dd></div>`}
+      ${analysis === undefined ? "" : `<div><dt>Verification</dt><dd>${escapeHtml(analysis.verification.status === "needs_manual_review" ? "Manual review required" : "AI marked automatically detected")}: ${escapeHtml(analysis.verification.reason)}</dd></div>`}
       <div><dt>${analysis === undefined ? "Suggested remediation" : "Suggested remediation (AI interpretation)"}</dt><dd>${escapeHtml(remediation)}</dd></div>
       ${violation.help === undefined ? "" : `<div><dt>Axe rule guidance</dt><dd>${escapeHtml(violation.help)}</dd></div>`}
       ${interpretation === undefined ? "" : `<div class="ai-interpretation"><dt>AI interpretation</dt><dd>${escapeHtml(interpretation)}</dd></div>`}

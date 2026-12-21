@@ -125,25 +125,62 @@ Blocked or unresolvable subresources are recorded as warnings and do not stop th
 npm run typecheck
 npm run lint
 npm test
+npm run validate:a11y
 ```
 
-## Scanner validation fixture
+## Quality validation (Phase 5)
 
-`src/fixtures/accessibility-violations.html` is a controlled test page used by
-the automated Playwright integration test. It intentionally includes an image
-without text alternative, an unnamed input, an unnamed button, low-contrast
-text, and an invalid ARIA attribute. Axe automatically detects those examples
-as `image-alt`, `label`, `button-name`, `color-contrast`, and
-`aria-valid-attr`, respectively.
+`npm run validate:a11y` scans the controlled fixtures with the installed
+Playwright and axe-core versions, runs analysis checks with a local mock, checks
+report consistency and escaping, and prints a JSON validation summary to
+standard output. It does not need `OPENAI_API_KEY` and makes no external API
+calls. It exits unsuccessfully if an automated check fails. `npm test` also
+runs this validation as an automated test.
 
-The production CLI continues to accept only public HTTP(S) URLs, so it never
-navigates to local files or local web servers. The integration test opens the
-local fixture directly in Playwright and invokes the scanner's same axe scan
-and JSON-report functions. This keeps the public-target safety boundary intact
-while making the fixture deterministic.
+The summary lists expected and detected violations, missing and unexpected
+rules, node and selector preservation, scan data safety checks, mocked AI
+analysis checks, WCAG tag matching, and HTML report consistency. A `passed`
+automated status means those programmed checks passed for the current fixtures
+and installed axe-core version. The `manualReview` section is always marked
+`required`; it describes checks that automation does not perform. Redirect the
+JSON output to save a snapshot if useful, for example:
 
-Automated scanning cannot establish every WCAG requirement. The fixture does
-not attempt to automate context-dependent questions such as whether alternative
-text is appropriate, instructions are understandable, keyboard interaction is
-usable, focus order is logical, or a page's content conveys the intended
-meaning.
+```bash
+npm run --silent validate:a11y > reports/quality-validation.json
+```
+
+### Add a fixture
+
+1. Add a self-contained HTML page under `src/fixtures/`.
+2. Add its filename and expected rule IDs and selectors to
+   `VALIDATION_FIXTURES` in `src/quality-validation.ts`.
+3. Document the expected axe-core results and the purpose of the page in
+   [`src/fixtures/README.md`](src/fixtures/README.md).
+4. Run `npm run validate:a11y` and review any missing or unexpected rules. Keep
+   each fixture small so a result can be tied to a known page condition.
+
+Fixture scans open local files directly in Playwright. The production scanner
+still accepts only public HTTP(S) URLs and does not navigate to these local
+fixtures.
+
+### Interpret results and limits
+
+The expected violation fixture covers `image-alt`, `label`, `button-name`,
+`color-contrast`, and `aria-valid-attr`; the accessible comparison fixture is
+expected to have no violations. These IDs and thresholds depend on the pinned
+axe-core rules and can change after a dependency update.
+
+AI validation uses deterministic mocked responses. Automated checks confirm
+that rule IDs and evidence references match the source, that unsupported WCAG
+mapping identifiers trigger manual review, and that report output retains
+source data. They cannot establish that an AI explanation is semantically
+accurate or that a recommendation is suitable for the page. A WCAG tag match
+only checks that the identifier appears in the source axe tags; it does not
+prove a WCAG failure or applicability. Review the manual items in the summary
+before relying on an interpretation.
+
+Automated scanning cannot establish every accessibility requirement. These
+fixtures do not test changing application states, full keyboard workflows,
+focus order, assistive technology output, whether alternative text is
+meaningful, or whether content and instructions make sense in context. A clean
+fixture or a passing automated summary is not a WCAG conformance claim.

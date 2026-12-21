@@ -236,6 +236,64 @@ export function sameSelector(left: SelectorPart[], right: SelectorPart[]): boole
   });
 }
 
+export interface WcagMappingValidation {
+  status: "source_tag_match" | "unsupported" | "unmapped";
+  criterionId: string | null;
+  matchingTags: string[];
+}
+
+/**
+ * Checks whether a proposed success-criterion identifier appears in the
+ * source axe tags. A tag match is evidence for review, not proof of a WCAG
+ * failure or of the criterion's applicability to the page.
+ */
+export function validateWcagMapping(
+  mapping: AccessibilityIssueAnalysis["wcagMapping"],
+  sourceTags: string[],
+): WcagMappingValidation {
+  if (mapping.criterion === null) {
+    return { status: "unmapped", criterionId: null, matchingTags: [] };
+  }
+
+  const criterionMatch = mapping.criterion.match(/\bSC\s*(\d+(?:\.\d+){2})\b/i);
+  if (criterionMatch === null) {
+    return { status: "unsupported", criterionId: null, matchingTags: [] };
+  }
+
+  const criterionId = criterionMatch[1];
+  const tagId = `wcag${criterionId.replaceAll(".", "")}`.toLowerCase();
+  const matchingTags = sourceTags.filter((tag) => tag.toLowerCase() === tagId);
+  return {
+    status: matchingTags.length > 0 ? "source_tag_match" : "unsupported",
+    criterionId,
+    matchingTags,
+  };
+}
+
+export function flagUnsupportedMappingForManualReview(
+  issue: AccessibilityIssueAnalysis,
+  sourceTags: string[],
+): AccessibilityIssueAnalysis {
+  const mapping = validateWcagMapping(issue.wcagMapping, sourceTags);
+  if (
+    mapping.status === "source_tag_match" ||
+    issue.verification.status === "needs_manual_review"
+  ) {
+    return issue;
+  }
+
+  const reason = mapping.status === "unmapped"
+    ? "No WCAG criterion was identified, so manual review is required."
+    : "The WCAG criterion was not corroborated by the source axe tags and requires manual review.";
+  return {
+    ...issue,
+    verification: {
+      status: "needs_manual_review",
+      reason: `${issue.verification.reason} ${reason}`,
+    },
+  };
+}
+
 /**
  * Ensures that model output remains a one-to-one interpretation of the source
  * violations and contains no made-up evidence locations or selectors.
@@ -288,7 +346,11 @@ export function validateIssueAnalyses(
     }
   }
 
-  return parsed.data.issues;
+  return parsed.data.issues.map((issue) => {
+    const source = sourceByRuleId.get(issue.ruleId);
+    // The earlier one-to-one checks guarantee a matching source exists.
+    return flagUnsupportedMappingForManualReview(issue, source?.tags ?? []);
+  });
 }
 
 export function createAccessibilityAnalysisReport(
