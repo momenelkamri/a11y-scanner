@@ -339,6 +339,6 @@ export async function startShop(options: ShopOptions = {}): Promise<ShopServer> 
 }
 
 if (isCliEntry(import.meta.url, process.argv[1])) {
-  const shop = await startShop({ port: 4173 });
+  const shop = await startShop({ port: 4173, cookieBanner: !process.argv.includes("--no-cookies") });
   console.log(`Testwinkel draait op ${shop.origin} (stoppen met Ctrl+C)`);
 }

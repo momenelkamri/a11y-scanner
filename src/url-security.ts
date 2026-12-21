@@ -59,12 +59,48 @@ export interface ResolvedPublicAddress {
   family: number;
 }
 
+export type LookupAll = (hostname: string) => Promise<ResolvedPublicAddress[]>;
+
+/**
+ * Exceptions to the public-only rule. Holds exact "host:port" pairs, so
+ * allowing a local test site does not open up the rest of the network.
+ */
+export interface UrlPolicy {
+  allowedLocalHosts: ReadonlySet<string>;
+}
+
+export const PUBLIC_ONLY: UrlPolicy = { allowedLocalHosts: new Set() };
+
+/** Allows one local target, chosen explicitly by the person running the scan. */
+export function allowLocalTarget(value: string): UrlPolicy {
+  const url = parseHttpUrl(value);
+  return { allowedLocalHosts: new Set([hostKey(url)]) };
+}
+
+function hostKey(url: URL): string {
+  return `${normalizeHostname(url.hostname)}:${url.port || (url.protocol === "https:" ? "443" : "80")}`;
+}
+
+function isAllowedLocalHost(url: URL, policy: UrlPolicy): boolean {
+  return policy.allowedLocalHosts.has(hostKey(url));
+}
+
 /**
  * Parses a user-supplied target and rejects URL forms that must never be
  * navigated to by this scanner. DNS resolution is intentionally performed
  * separately so syntactic validation can run before a browser is launched.
  */
-export function parsePublicHttpUrl(value: string): URL {
+export function parsePublicHttpUrl(value: string, policy: UrlPolicy = PUBLIC_ONLY): URL {
+  const url = parseHttpUrl(value);
+  if (isAllowedLocalHost(url, policy)) {
+    assertNotMetadataHost(url.hostname);
+  } else {
+    assertPublicHostname(url.hostname);
+  }
+  return url;
+}
+
+function parseHttpUrl(value: string): URL {
   let url: URL;
 
   try {
@@ -83,8 +119,34 @@ export function parsePublicHttpUrl(value: string): URL {
     throw new UnsafeUrlError("URLs with embedded credentials are not allowed.");
   }
 
-  assertPublicHostname(url.hostname);
   return url;
+}
+
+/** Cloud metadata services stay blocked, also when local targets are allowed. */
+function assertNotMetadataHost(hostname: string): void {
+  const normalized = normalizeHostname(hostname);
+  if (CLOUD_METADATA_HOSTS.has(normalized) || isLinkLocalOrMetadataAddress(normalized)) {
+    throw new UnsafeUrlError(`Blocked unsafe host: ${hostname}`);
+  }
+}
+
+function isLinkLocalOrMetadataAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) {
+    const value = parseIpv4(address);
+    return value !== undefined && inAnyCidr(value, 32, [["169.254.0.0", 16]]);
+  }
+  if (family === 6) {
+    const bytes = parseIpv6(address);
+    if (bytes === undefined) {
+      return true;
+    }
+    const mapped = embeddedIpv4(bytes, "mapped");
+    return mapped !== undefined
+      ? isLinkLocalOrMetadataAddress(mapped)
+      : inAnyCidr(bytesToBigInt(bytes), 128, [["fe80::", 10], ["fd00:ec2::", 32]]);
+  }
+  return false;
 }
 
 /** Rejects literal addresses and names which could route to local services. */
@@ -110,10 +172,52 @@ export function assertPublicHostname(hostname: string): void {
  * outbound connections must use one of these addresses directly so the
  * browser or socket cannot perform a second, rebinding DNS lookup.
  */
-export async function resolvePublicHostname(hostname: string): Promise<ResolvedPublicAddress[]> {
+export async function resolvePublicHostname(
+  hostname: string,
+  lookupAll: LookupAll = systemLookup,
+): Promise<ResolvedPublicAddress[]> {
   const normalized = normalizeHostname(hostname);
   assertPublicHostname(normalized);
 
+  const addresses = await lookupHostname(normalized, lookupAll);
+  // One private address is enough to reject the host: a later attempt could
+  // otherwise fall back to it.
+  for (const { address, family } of addresses) {
+    if (!isPublicIpAddress(address, family)) {
+      throw new UnsafeUrlError(
+        `Blocked host ${normalized}: it resolves to non-public address ${address}.`,
+      );
+    }
+  }
+  return addresses;
+}
+
+/** Returns every vetted address of a URL, taking the policy into account. */
+export async function resolveVettedAddresses(
+  url: URL,
+  policy: UrlPolicy = PUBLIC_ONLY,
+  lookupAll: LookupAll = systemLookup,
+): Promise<ResolvedPublicAddress[]> {
+  if (!isAllowedLocalHost(url, policy)) {
+    return resolvePublicHostname(url.hostname, lookupAll);
+  }
+  assertNotMetadataHost(url.hostname);
+  const hostname = normalizeHostname(url.hostname);
+  const addresses = await lookupHostname(hostname, lookupAll);
+  for (const { address } of addresses) {
+    if (isLinkLocalOrMetadataAddress(address)) {
+      throw new UnsafeUrlError(`Blocked host ${hostname}: it resolves to ${address}.`);
+    }
+  }
+  return addresses;
+}
+
+const systemLookup: LookupAll = (hostname) => lookup(hostname, { all: true, verbatim: true });
+
+async function lookupHostname(
+  normalized: string,
+  lookupAll: LookupAll,
+): Promise<ResolvedPublicAddress[]> {
   const family = isIP(normalized);
   if (family > 0) {
     return [{ address: normalized, family }];
@@ -121,7 +225,7 @@ export async function resolvePublicHostname(hostname: string): Promise<ResolvedP
 
   let addresses: ResolvedPublicAddress[];
   try {
-    addresses = await lookup(normalized, { all: true, verbatim: true });
+    addresses = await lookupAll(normalized);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new HostResolutionError(`Could not resolve host ${normalized}: ${detail}`);
@@ -129,14 +233,6 @@ export async function resolvePublicHostname(hostname: string): Promise<ResolvedP
 
   if (addresses.length === 0) {
     throw new HostResolutionError(`Could not resolve host ${normalized}.`);
-  }
-
-  for (const { address, family: addressFamily } of addresses) {
-    if (!isPublicIpAddress(address, addressFamily)) {
-      throw new UnsafeUrlError(
-        `Blocked host ${normalized}: it resolves to non-public address ${address}.`,
-      );
-    }
   }
 
   return addresses;
@@ -147,8 +243,11 @@ export async function resolvePublicHostname(hostname: string): Promise<ResolvedP
  * scanner's outbound proxy also pins one of these vetted addresses per
  * connection, closing the DNS-rebinding gap between validation and connect.
  */
-export async function assertPublicDnsResolution(url: URL): Promise<void> {
-  await resolvePublicHostname(url.hostname);
+export async function assertPublicDnsResolution(
+  url: URL,
+  policy: UrlPolicy = PUBLIC_ONLY,
+): Promise<void> {
+  await resolveVettedAddresses(url, policy);
 }
 
 /**

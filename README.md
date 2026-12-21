@@ -11,6 +11,33 @@ npx playwright install chromium
 
 This project intentionally pins Playwright and Playwright Core to 1.62.1 because it is the last release line that supports Ubuntu 20.04. Upgrade the operating system before upgrading Playwright past 1.62.
 
+## Quick scan (in development)
+
+```bash
+npm run scan -- https://example.com --config config.json --out reports/client
+```
+
+This is the new core. It currently scans one page at 1280px and 390px and writes
+a versioned JSON file (`src/scan-model.ts`). WCAG 2.1 failures, WCAG 2.2
+results, best practices and undecided results are kept apart. A page that is
+empty, blocked by a bot check, an error page or too slow is stored as
+`unreliable`, without findings, so it never counts as clean. All settings and
+their defaults are in `src/config.ts`; invalid settings are reported by name.
+
+`--allow-local` permits the exact host and port of the start URL, for test
+environments only. Other private addresses and cloud metadata stay blocked.
+To try it locally:
+
+```bash
+npm run testsite -- --no-cookies   # serves the test shop on http://127.0.0.1:4173
+npm run scan -- http://127.0.0.1:4173/producten --allow-local
+```
+
+Without `--no-cookies` the shop shows a cookie wall. The scanner cannot accept
+it yet, so it correctly reports those pages as unreliable.
+
+The commands below still work and will be replaced.
+
 ## Scan a page
 
 ```bash

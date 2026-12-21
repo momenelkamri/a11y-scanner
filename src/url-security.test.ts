@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   UnsafeUrlError,
+  allowLocalTarget,
   isPublicIpAddress,
   parsePublicHttpUrl,
+  resolvePublicHostname,
+  resolveVettedAddresses,
 } from "./url-security.js";
 
 test("accepts public HTTP and HTTPS URLs", () => {
@@ -51,4 +54,46 @@ test("identifies special-use IP ranges as non-public", () => {
 
   assert.equal(isPublicIpAddress("8.8.8.8"), true);
   assert.equal(isPublicIpAddress("2606:4700:4700::1111"), true);
+});
+
+test("a local exception allows one host and port, and nothing else", () => {
+  const policy = allowLocalTarget("http://localhost:3000/start");
+  assert.equal(parsePublicHttpUrl("http://localhost:3000/other", policy).pathname, "/other");
+  assert.equal(parsePublicHttpUrl("https://example.com", policy).hostname, "example.com");
+  for (const value of [
+    "http://localhost:3001",
+    "http://127.0.0.1:3000",
+    "http://192.168.0.1:3000",
+    "http://169.254.169.254",
+    "file:///etc/passwd",
+  ]) {
+    assert.throws(() => parsePublicHttpUrl(value, policy), UnsafeUrlError, value);
+  }
+});
+
+test("cloud metadata stays blocked even when chosen as the local target", async () => {
+  for (const value of [
+    "http://169.254.169.254",
+    "http://[::ffff:169.254.169.254]",
+    "http://metadata.google.internal",
+  ]) {
+    assert.throws(() => parsePublicHttpUrl(value, allowLocalTarget(value)), UnsafeUrlError, value);
+  }
+  await assert.rejects(
+    resolveVettedAddresses(
+      new URL("http://staging.test"),
+      allowLocalTarget("http://staging.test"),
+      async () => [{ address: "169.254.169.254", family: 4 }],
+    ),
+    UnsafeUrlError,
+  );
+});
+
+test("requires every resolved address to be public", async () => {
+  const publicAddress = { address: "93.184.216.34", family: 4 };
+  assert.deepEqual(await resolvePublicHostname("shop.example", async () => [publicAddress]), [publicAddress]);
+  await assert.rejects(
+    resolvePublicHostname("shop.example", async () => [publicAddress, { address: "10.0.0.1", family: 4 }]),
+    UnsafeUrlError,
+  );
 });

@@ -8,6 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "scan": "tsx src/scan.ts",
     "scan:a11y": "tsx src/index.ts",
     "analyze:a11y": "tsx src/analyze.ts",
     "report:a11y": "tsx src/report.ts",
