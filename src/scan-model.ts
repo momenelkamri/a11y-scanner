@@ -1,0 +1,163 @@
+import { z } from "zod";
+import { InvalidInputError, parseJsonWithSchema } from "./schema-errors.js";
+
+/** Increase when a stored scan can no longer be read by older or newer code. */
+export const SCAN_SCHEMA_VERSION = 1;
+
+export const viewportSchema = z.strictObject({
+  id: z.enum(["desktop", "mobile"]),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+
+/** What was open on the page: "default", or a menu or modal from the configuration. */
+export const pageStateSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string().min(1),
+});
+
+export const DEFAULT_PAGE_STATE: PageState = { id: "default", label: "Standaard" };
+
+export const wcagCriterionSchema = z.strictObject({
+  id: z.string().regex(/^\d\.\d\.\d{1,2}$/, "moet een WCAG-nummer zijn, zoals 1.4.3"),
+  level: z.enum(["A", "AA"]),
+});
+
+export const impactSchema = z.enum(["critical", "serious", "moderate", "minor"]);
+
+/**
+ * `norm` says which rule set the finding belongs to; only "wcag21" can count
+ * towards the score. `outcome` separates established failures from results
+ * axe could not decide, which a person has to check.
+ */
+export const normSchema = z.enum(["wcag21", "wcag22", "best-practice"]);
+export const outcomeSchema = z.enum(["fail", "review"]);
+
+export const findingNodeSchema = z.strictObject({
+  /** Selector path; more than one entry means the element is inside a frame. */
+  target: z.array(z.union([z.string(), z.array(z.string())])).min(1),
+  html: z.string(),
+  summary: z.string(),
+});
+
+export const findingSchema = z.strictObject({
+  ruleId: z.string().min(1),
+  norm: normSchema,
+  outcome: outcomeSchema,
+  impact: impactSchema.nullable(),
+  criteria: z.array(wcagCriterionSchema),
+  tags: z.array(z.string()),
+  help: z.string(),
+  description: z.string(),
+  helpUrl: z.string(),
+  nodes: z.array(findingNodeSchema).min(1),
+});
+
+export const unreliableReasonSchema = z.enum([
+  "empty",
+  "blocked",
+  "error-page",
+  "timeout",
+  "navigation-failed",
+  "scan-failed",
+]);
+
+const runBase = {
+  viewport: viewportSchema,
+  state: pageStateSchema,
+  finalUrl: z.string().nullable(),
+  title: z.string(),
+  httpStatus: z.number().int().nullable(),
+  startedAt: z.iso.datetime(),
+  durationMs: z.number().nonnegative(),
+  warnings: z.array(z.string()),
+};
+
+/**
+ * One scan of one page, viewport and state. An unreliable run has no place to
+ * store findings, so it can never be mistaken for a page without problems.
+ */
+export const pageRunSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    ...runBase,
+    status: z.literal("ok"),
+    findings: z.array(findingSchema),
+    passedRuleIds: z.array(z.string()),
+  }),
+  z.strictObject({
+    ...runBase,
+    status: z.literal("unreliable"),
+    reason: unreliableReasonSchema,
+    detail: z.string().min(1),
+  }),
+]);
+
+export const pageSchema = z.strictObject({
+  url: z.url(),
+  source: z.enum(["start", "critical", "sitemap", "link"]),
+  runs: z.array(pageRunSchema).min(1),
+});
+
+/** The same problem on the same (template) element, wherever it was found. */
+export const issueSchema = z.strictObject({
+  id: z.string().min(1),
+  ruleId: z.string().min(1),
+  norm: normSchema,
+  outcome: outcomeSchema,
+  impact: impactSchema.nullable(),
+  criteria: z.array(wcagCriterionSchema),
+  occurrences: z.array(z.strictObject({
+    pageUrl: z.url(),
+    viewportId: viewportSchema.shape.id,
+    stateId: z.string().min(1),
+    node: findingNodeSchema,
+  })).min(1),
+  /** Path relative to the scan file. */
+  screenshot: z.string().nullable(),
+});
+
+export const siteScanSchema = z.strictObject({
+  schemaVersion: z.literal(SCAN_SCHEMA_VERSION),
+  tool: z.strictObject({
+    name: z.string(),
+    version: z.string(),
+    axeVersion: z.string(),
+    browserVersion: z.string(),
+  }),
+  startUrl: z.url(),
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime(),
+  pages: z.array(pageSchema).min(1),
+  /** Absent until findings have been deduplicated. */
+  issues: z.array(issueSchema).optional(),
+});
+
+export type Viewport = z.infer<typeof viewportSchema>;
+export type PageState = z.infer<typeof pageStateSchema>;
+export type WcagCriterion = z.infer<typeof wcagCriterionSchema>;
+export type Impact = z.infer<typeof impactSchema>;
+export type Norm = z.infer<typeof normSchema>;
+export type Outcome = z.infer<typeof outcomeSchema>;
+export type FindingNode = z.infer<typeof findingNodeSchema>;
+export type Finding = z.infer<typeof findingSchema>;
+export type UnreliableReason = z.infer<typeof unreliableReasonSchema>;
+export type PageRun = z.infer<typeof pageRunSchema>;
+export type ScannedPage = z.infer<typeof pageSchema>;
+export type Issue = z.infer<typeof issueSchema>;
+export type SiteScan = z.infer<typeof siteScanSchema>;
+
+export function parseSiteScan(text: string, source: string): SiteScan {
+  // Check the version first: a different version would otherwise produce a
+  // long list of confusing field errors.
+  const { schemaVersion } = parseJsonWithSchema(
+    z.object({ schemaVersion: z.number() }),
+    text,
+    source,
+  );
+  if (schemaVersion !== SCAN_SCHEMA_VERSION) {
+    throw new InvalidInputError(
+      `${source} heeft schemaversie ${schemaVersion}, maar deze tool leest versie ${SCAN_SCHEMA_VERSION}.`,
+    );
+  }
+  return parseJsonWithSchema(siteScanSchema, text, source);
+}
