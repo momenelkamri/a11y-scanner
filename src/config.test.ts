@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { loadConfig, parseConfig } from "./config.js";
+import { KNOWN_COOKIE_ACCEPT_SELECTORS, loadConfig, parseConfig } from "./config.js";
 import { InvalidInputError } from "./schema-errors.js";
 
 function messageFor(value: unknown): string {
@@ -22,7 +22,7 @@ test("fills in safe defaults", async () => {
   assert.equal(config.maxPages, 25);
   assert.equal(config.concurrency, 1);
   assert.ok(config.pauseMs > 0);
-  assert.deepEqual(config.cookieBanner, { acceptSelectors: [] });
+  assert.deepEqual(config.cookieBanner, { acceptSelectors: KNOWN_COOKIE_ACCEPT_SELECTORS, timeoutMs: 5_000 });
   assert.deepEqual(config.states, []);
 });
 
@@ -36,6 +36,7 @@ test("accepts a complete configuration", () => {
     report: { companyName: "Bureau", color: "#1a5fb4" },
   });
   assert.equal(config.states[0].id, "menu");
+  assert.deepEqual(config.cookieBanner.acceptSelectors, ["#accept"], "an own list replaces the known one");
   assert.equal(config.report.companyName, "Bureau");
 });
 

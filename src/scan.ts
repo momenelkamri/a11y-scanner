@@ -6,10 +6,17 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
 import { isCliEntry } from "./cli-entry.js";
-import { loadConfig, parseConfig, type ScanConfig } from "./config.js";
-import { CrawlQueue, orderForVariety, readSitemaps, type CrawlTarget } from "./crawler.js";
-import { scanPage } from "./page-scanner.js";
-import { SCAN_SCHEMA_VERSION, type PageRun, type ScannedPage, type SiteScan } from "./scan-model.js";
+import { loadConfig, parseConfig, type ScanConfig, type StateConfig } from "./config.js";
+import {
+  CrawlQueue,
+  normalizePageUrl,
+  orderForVariety,
+  pageKey,
+  readSitemaps,
+  type CrawlTarget,
+} from "./crawler.js";
+import { scanPage, scanState } from "./page-scanner.js";
+import { SCAN_SCHEMA_VERSION, type PageRun, type ScannedPage, type SiteScan, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession } from "./scan-session.js";
 import { InvalidInputError } from "./schema-errors.js";
 import {
@@ -58,6 +65,11 @@ export async function scanSite(
       }
     }
 
+    // Pages named by a state must be scanned, or the state never is.
+    for (const address of config.states.flatMap(({ pages }) => pages ?? [])) {
+      queue.add(address, "critical", target.toString());
+    }
+
     const sitemap = await readSitemaps(session, target, queue, config);
     crawlWarnings.push(...sitemap.warnings);
     for (const page of orderForVariety(sitemap.pages)) {
@@ -71,14 +83,22 @@ export async function scanSite(
         if (number > 0) {
           await delay(config.pauseMs);
         }
-        runs.push(await scanPage(session, url, viewport, config, {
+        const run = await scanPage(session, url, viewport, config, {
           onLinks: (links) => links.forEach((link) => queue.add(link, "link")),
-        }));
-        if (source === "start") {
+        });
+        runs.push(run);
+        if (source === "start" && run.finalUrl !== null) {
           // A redirect to "www." or https moves the whole site.
-          const finalUrl = runs.at(-1)?.finalUrl;
-          if (finalUrl) {
-            queue.addHost(finalUrl);
+          queue.addHost(run.finalUrl);
+        }
+        if (run.status !== "ok") {
+          continue;
+        }
+        for (const { state, required } of statesFor(config, target, url, viewport)) {
+          await delay(config.pauseMs);
+          const stateRun = await scanState(session, url, viewport, state, required, config);
+          if (stateRun !== undefined) {
+            runs.push(stateRun);
           }
         }
       }
@@ -109,6 +129,32 @@ export async function scanSite(
   } finally {
     await session.close();
   }
+}
+
+/**
+ * The states to try on a page: those that name the page, which must succeed,
+ * and those for every page, which are skipped where their element is missing.
+ */
+export function statesFor(
+  config: Pick<ScanConfig, "states">,
+  site: URL,
+  pageUrl: string,
+  viewport: Viewport,
+): { state: StateConfig; required: boolean }[] {
+  const key = pageKey(normalizePageUrl(pageUrl) ?? new URL(pageUrl));
+  return config.states.flatMap((state): { state: StateConfig; required: boolean }[] => {
+    if (state.viewports !== undefined && !state.viewports.includes(viewport.id)) {
+      return [];
+    }
+    if (state.pages === undefined) {
+      return [{ state, required: false }];
+    }
+    const named = state.pages.some((address) => {
+      const url = normalizePageUrl(address, site.toString());
+      return url !== undefined && pageKey(url) === key;
+    });
+    return named ? [{ state, required: true }] : [];
+  });
 }
 
 /**
@@ -169,7 +215,7 @@ export async function writeSiteScan(scan: SiteScan, directory: string): Promise<
 }
 
 function describeRun(run: PageRun): string {
-  const name = run.viewport.id.padEnd(8);
+  const name = `${run.viewport.id}${run.state.id === "default" ? "" : ` + ${run.state.label}`}`.padEnd(24);
   if (run.status === "unreliable") {
     return `${name} NIET BETROUWBAAR GESCAND: ${run.detail}`;
   }

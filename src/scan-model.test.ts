@@ -9,6 +9,7 @@ const run: PageRun = {
   finalUrl: "https://shop.example/",
   title: "Shop",
   httpStatus: 200,
+  cookieBanner: "absent",
   startedAt: "2026-12-21T10:00:00.000Z",
   durationMs: 10,
   warnings: [],

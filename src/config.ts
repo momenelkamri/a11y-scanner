@@ -11,6 +11,35 @@ const pageAddress = text.refine(
   "moet met / beginnen of een volledig http(s)-adres zijn",
 );
 
+/**
+ * "Accept" buttons of common consent tools. They are only clicked when
+ * visible. A configuration with its own list replaces this one.
+ */
+export const KNOWN_COOKIE_ACCEPT_SELECTORS = [
+  "#onetrust-accept-btn-handler",
+  "#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll",
+  "#CybotCookiebotDialogBodyButtonAccept",
+  "[data-testid=uc-accept-all-button]",
+  "#didomi-notice-agree-button",
+  ".cmplz-btn.cmplz-accept",
+  ".cky-btn-accept",
+  "#cn-accept-cookie",
+  "#cookie_action_close_header",
+  ".moove-gdpr-infobar-allow-all",
+  "._brlbs-btn-accept-all",
+  ".brlbs-btn-accept-all",
+  ".iubenda-cs-accept-btn",
+  ".osano-cm-accept-all",
+  "#truste-consent-button",
+  "#axeptio_btn_acceptAll",
+  "#cookiescript_accept",
+  ".cm-btn-accept-all",
+  "[data-cookiefirst-action=accept]",
+  "[data-tid=banner-accept]",
+  "#shopify-pc__banner__btn-accept",
+  ".qc-cmp2-summary-buttons button[mode=primary]",
+];
+
 const stateSchema = z.strictObject({
   id: text
     .regex(/^[a-z0-9-]+$/, "mag alleen kleine letters, cijfers en streepjes bevatten")
@@ -40,7 +69,10 @@ export const configSchema = z.strictObject({
   /** Visible characters a page needs before it counts as loaded. */
   minTextLength: z.number().int().min(0).default(50),
   cookieBanner: z.strictObject({
-    acceptSelectors: z.array(text).default([]),
+    /** Buttons that accept cookies; the first visible one is clicked. */
+    acceptSelectors: z.array(text).default(KNOWN_COOKIE_ACCEPT_SELECTORS),
+    /** How long a banner that is visible gets to show its button. */
+    timeoutMs: z.number().int().min(0).max(30_000).default(5_000),
   }).prefault({}),
   states: z.array(stateSchema).default([]).refine(
     (states) => new Set(states.map(({ id }) => id)).size === states.length,

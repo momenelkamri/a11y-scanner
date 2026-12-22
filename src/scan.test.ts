@@ -3,9 +3,12 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { startShop } from "./fixtures/shop.js";
-import { parseSiteScan } from "./scan-model.js";
-import { main } from "./scan.js";
+import { parseConfig } from "./config.js";
+import { SHOP_STATES, startShop } from "./fixtures/shop.js";
+import { parseSiteScan, type Viewport } from "./scan-model.js";
+import { VIEWPORTS } from "./scan-session.js";
+import { main, scanSite, statesFor } from "./scan.js";
+import { allowLocalTarget } from "./url-security.js";
 
 test("scans a local site from the command line and writes a valid scan file", async (t) => {
   const shop = await startShop({ cookieBanner: false });
@@ -28,6 +31,55 @@ test("scans a local site from the command line and writes a valid scan file", as
     ["desktop", "ok"],
     ["mobile", "ok"],
   ]);
+});
+
+test("chooses the states that apply to a page and viewport", () => {
+  const site = new URL("https://shop.example/");
+  const config = {
+    states: [
+      { id: "menu", label: "Menu", click: ["#menu"], waitFor: "nav" },
+      { id: "mobiel-menu", label: "Mobiel menu", click: ["#hamburger"], waitFor: "nav", viewports: ["mobile" as const] },
+      { id: "maattabel", label: "Maattabel", click: ["#maat"], waitFor: "dialog", pages: ["/product/jas", "https://shop.example/product/laars"] },
+    ],
+  };
+  const ids = (url: string, viewport: Viewport): string[] =>
+    statesFor(config, site, url, viewport).map(({ state, required }) => `${state.id}${required ? "!" : ""}`);
+  assert.deepEqual(ids("https://shop.example/", VIEWPORTS[0]), ["menu"]);
+  assert.deepEqual(ids("https://shop.example/", VIEWPORTS[1]), ["menu", "mobiel-menu"]);
+  assert.deepEqual(ids("https://www.shop.example/product/jas/", VIEWPORTS[0]), ["menu", "maattabel!"]);
+  assert.deepEqual(ids("https://shop.example/product/laars?utm_source=x", VIEWPORTS[0]), ["menu", "maattabel!"]);
+});
+
+test("scans menus and modals behind the cookie wall on every page that has them", async () => {
+  const shop = await startShop();
+  try {
+    const config = parseConfig({
+      maxPages: 2,
+      pauseMs: 0,
+      cookieBanner: { acceptSelectors: ["#cookies-accepteren"] },
+      states: SHOP_STATES.map(({ id, label, path, click, waitFor }) =>
+        ({ id, label, click, waitFor, ...(id === "menu" ? {} : { pages: [path] }) })),
+    });
+    const scan = await scanSite(shop.origin, config, { policy: allowLocalTarget(shop.origin) });
+    const summary = scan.pages.map(({ url, runs }) => [
+      url.slice(shop.origin.length),
+      runs.map((run) => `${run.viewport.id}/${run.state.id}/${run.status}/${run.cookieBanner}`),
+    ]);
+    assert.deepEqual(summary, [
+      ["/", [
+        "desktop/default/ok/accepted", "desktop/menu/ok/accepted",
+        "mobile/default/ok/accepted", "mobile/menu/ok/accepted",
+      ]],
+      ["/product/regenjas", [
+        "desktop/default/ok/accepted", "desktop/menu/ok/accepted", "desktop/maattabel/ok/accepted",
+        "mobile/default/ok/accepted", "mobile/menu/ok/accepted", "mobile/maattabel/ok/accepted",
+      ]],
+    ]);
+    assert.equal(scan.pages[1].source, "critical");
+    assert.deepEqual(shop.writes, []);
+  } finally {
+    await shop.close();
+  }
 });
 
 test("explains wrong arguments", async () => {

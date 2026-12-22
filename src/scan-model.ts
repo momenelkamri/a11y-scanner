@@ -60,7 +60,15 @@ export const unreliableReasonSchema = z.enum([
   "timeout",
   "navigation-failed",
   "scan-failed",
+  /** A configured menu or modal could not be opened. */
+  "state-failed",
 ]);
+
+/**
+ * accepted: a configured button was clicked. absent: no banner was seen.
+ * not-accepted: something that looks like a banner stayed visible.
+ */
+export const cookieBannerStatusSchema = z.enum(["accepted", "absent", "not-accepted", "not-checked"]);
 
 const runBase = {
   viewport: viewportSchema,
@@ -68,6 +76,7 @@ const runBase = {
   finalUrl: z.string().nullable(),
   title: z.string(),
   httpStatus: z.number().int().nullable(),
+  cookieBanner: cookieBannerStatusSchema,
   startedAt: z.iso.datetime(),
   durationMs: z.number().nonnegative(),
   warnings: z.array(z.string()),
@@ -155,6 +164,7 @@ export type Outcome = z.infer<typeof outcomeSchema>;
 export type FindingNode = z.infer<typeof findingNodeSchema>;
 export type Finding = z.infer<typeof findingSchema>;
 export type UnreliableReason = z.infer<typeof unreliableReasonSchema>;
+export type CookieBannerStatus = z.infer<typeof cookieBannerStatusSchema>;
 export type PageRun = z.infer<typeof pageRunSchema>;
 export type ScannedPage = z.infer<typeof pageSchema>;
 export type Crawl = z.infer<typeof crawlSchema>;

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { after, before } from "node:test";
-import { SHOP_PAGES, SHOP_UNRELIABLE, startShop, type ShopServer } from "./fixtures/shop.js";
-import { scanPage, type PageScanOptions } from "./page-scanner.js";
+import { SHOP_PAGES, SHOP_STATES, SHOP_UNRELIABLE, startShop, type ShopServer } from "./fixtures/shop.js";
+import { scanPage, scanState, type PageScanOptions } from "./page-scanner.js";
 import { pageRunSchema, type PageRun, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession, type ScanSession } from "./scan-session.js";
 import { PUBLIC_ONLY, allowLocalTarget } from "./url-security.js";
@@ -13,6 +13,7 @@ const OPTIONS: PageScanOptions = {
   contentTimeoutMs: 6_000,
   pageTimeoutMs: 60_000,
   minTextLength: 50,
+  cookieBanner: { acceptSelectors: ["#cookies-accepteren"], timeoutMs: 2_000 },
 };
 const PARALLEL_PAGES = 3;
 
@@ -28,7 +29,7 @@ after(async () => {
   await shop?.close();
 });
 
-async function inParallel<T>(items: T[], action: (item: T) => Promise<void>): Promise<void> {
+async function inParallel<T>(items: readonly T[], action: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
   await Promise.all(Array.from({ length: PARALLEL_PAGES }, async () => {
     for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
@@ -74,19 +75,61 @@ test("never reports an unusable page as scanned", async () => {
   });
 });
 
-test("does not mistake a cookie banner for page content", async () => {
+test("accepts the cookie wall, or says that it could not", async () => {
   const walled = await startShop({ cookieBanner: true });
   const walledSession = await startScanSession(allowLocalTarget(walled.origin));
   try {
-    // The home page is hidden by the cookie wall, "/leeg" has nothing else.
+    const accepted = await scanPage(walledSession, walled.origin, VIEWPORTS[0], OPTIONS);
+    assert.equal(accepted.cookieBanner, "accepted");
+    const home = SHOP_PAGES.find(({ path }) => path === "/");
+    assert.deepEqual(
+      findingLines(accepted),
+      home?.findings.map(({ outcome, norm, ruleId, selector }) => `${outcome} ${norm} ${ruleId} ${selector}`).sort(),
+    );
+
+    // Without the right button the wall hides the page, which must never
+    // count as scanned; "/leeg" has nothing behind its banner either.
+    const withoutButton = { ...OPTIONS, contentTimeoutMs: 500, cookieBanner: { acceptSelectors: ["#bestaat-niet"], timeoutMs: 500 } };
     await inParallel(["/", "/leeg"], async (path) => {
-      const run = await scanPage(walledSession, walled.origin + path, VIEWPORTS[0], { ...OPTIONS, contentTimeoutMs: 500 });
+      const run = await scanPage(walledSession, walled.origin + path, VIEWPORTS[0], withoutButton);
       assert.equal(run.status === "unreliable" ? run.reason : run.status, "empty", path);
+      assert.equal(run.cookieBanner, "not-accepted", path);
+      assert.match(run.status === "unreliable" ? run.detail : "", /cookiebanner kon niet worden geaccepteerd/);
+      assert.match(run.warnings.join("\n"), /cookieBanner\.acceptSelectors/);
     });
+    assert.deepEqual(walled.writes, []);
   } finally {
     await walledSession.close();
     await walled.close();
   }
+});
+
+test("opens menus and modals and scans them as separate states", async () => {
+  await inParallel([...SHOP_STATES], async ({ id, label, path, click, waitFor, finding }) => {
+    const state = { id, label, click: [...click], waitFor };
+    const run = await scanState(session, shop.origin + path, VIEWPORTS[0], state, false, OPTIONS);
+    assert.ok(run !== undefined);
+    assert.deepEqual(run.state, { id, label });
+    assert.ok(findingLines(run).includes(`${finding.outcome} ${finding.norm} ${finding.ruleId} ${finding.selector}`), id);
+    assert.deepEqual(pageRunSchema.parse(run), run);
+  });
+
+  const modal = { id: "maattabel", label: "Maattabel", click: ["#maattabel-knop"], waitFor: "#maattabel" };
+  assert.equal(await scanState(session, shop.origin, VIEWPORTS[0], modal, false, OPTIONS), undefined, "not on this page");
+
+  const failures: [typeof modal, boolean, RegExp][] = [
+    [modal, true, /#maattabel-knop is niet gevonden/],
+    [{ ...modal, click: ["#menu-knop"], waitFor: "#bestaat-niet" }, true, /#bestaat-niet werd niet zichtbaar/],
+    [{ ...modal, click: ["#menu-knop", "#bestaat-niet"] }, false, /#bestaat-niet is niet gevonden/],
+    [{ ...modal, click: ["nav a[href='/producten']"], waitFor: "h1" }, false, /opende een andere pagina/],
+    [{ ...modal, click: ["#menu-knop", "!!"] }, false, /geen geldige selector/],
+  ];
+  await inParallel(failures, async ([state, required, message]) => {
+    const run = await scanState(session, shop.origin, VIEWPORTS[0], state, required, OPTIONS);
+    assert.equal(run?.status === "unreliable" ? run.reason : run?.status, "state-failed", String(message));
+    assert.match(run?.status === "unreliable" ? run.detail : "", message);
+  });
+  assert.deepEqual(shop.writes, []);
 });
 
 test("handles unusual pages through the real, guarded route", async (t) => {

@@ -102,7 +102,7 @@ export function findPageProblem(
 }
 
 /** Consent banners are not page content: an empty page often still has one. */
-const CONSENT_SELECTOR = [
+export const CONSENT_SELECTOR = [
   "[id*=cookie i]", "[class*=cookie i]", "[id*=consent i]", "[class*=consent i]",
   "#usercentrics-root", "#usercentrics-cmp-ui", "#didomi-host", ".qc-cmp2-container",
 ].join(", ");
