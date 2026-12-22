@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { after, before } from "node:test";
-import { SHOP_PAGES, SHOP_STATES, SHOP_UNRELIABLE, startShop, type ShopServer } from "./fixtures/shop.js";
+import { SHOP_KEYBOARD, SHOP_PAGES, SHOP_STATES, SHOP_UNRELIABLE, startShop, type ShopServer } from "./fixtures/shop.js";
 import { scanPage, scanState, type PageScanOptions } from "./page-scanner.js";
 import { pageRunSchema, type PageRun, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession, type ScanSession } from "./scan-session.js";
@@ -14,6 +14,7 @@ const OPTIONS: PageScanOptions = {
   pageTimeoutMs: 60_000,
   minTextLength: 50,
   cookieBanner: { acceptSelectors: ["#cookies-accepteren"], timeoutMs: 2_000 },
+  keyboard: { enabled: false, maxTabStops: 60 },
 };
 const PARALLEL_PAGES = 3;
 
@@ -130,6 +131,18 @@ test("opens menus and modals and scans them as separate states", async () => {
     assert.match(run?.status === "unreliable" ? run.detail : "", message);
   });
   assert.deepEqual(shop.writes, []);
+});
+
+test("runs the keyboard check on desktop in the default state only", async () => {
+  const withKeyboard = { ...OPTIONS, keyboard: { enabled: true, maxTabStops: 60 } };
+  const { path, selector } = SHOP_KEYBOARD.invisibleFocus;
+  const [desktop, mobile] = await Promise.all(VIEWPORTS.map((viewport) =>
+    scanPage(session, shop.origin + path, viewport, withKeyboard)));
+  assert.ok(findingLines(desktop).includes(`review wcag21 keyboard-focus-visible ${selector}`));
+  assert.equal(desktop.status === "ok" ? desktop.keyboard?.ending : undefined, "end");
+  assert.ok(!findingLines(mobile).some((line) => line.includes("keyboard")));
+  assert.equal(mobile.status === "ok" ? mobile.keyboard : null, undefined);
+  assert.deepEqual(pageRunSchema.parse(desktop), desktop);
 });
 
 test("handles unusual pages through the real, guarded route", async (t) => {

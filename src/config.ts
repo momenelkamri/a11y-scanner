@@ -74,6 +74,11 @@ export const configSchema = z.strictObject({
     /** How long a banner that is visible gets to show its button. */
     timeoutMs: z.number().int().min(0).max(30_000).default(5_000),
   }).prefault({}),
+  keyboard: z.strictObject({
+    enabled: z.boolean().default(true),
+    /** How many elements to visit with Tab on each page. */
+    maxTabStops: z.number().int().min(1).max(500).default(60),
+  }).prefault({}),
   states: z.array(stateSchema).default([]).refine(
     (states) => new Set(states.map(({ id }) => id)).size === states.length,
     "elke id mag maar één keer voorkomen",

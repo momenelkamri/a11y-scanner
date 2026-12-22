@@ -39,6 +39,7 @@ export function classifyAxeResults(
 function toFinding(result: Result, outcome: Outcome): Finding {
   return {
     ruleId: result.id,
+    source: "axe",
     norm: normFor(result.tags),
     outcome,
     impact: result.impact ?? null,

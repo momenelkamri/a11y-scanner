@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import { runAxe } from "./axe-findings.js";
 import type { ScanConfig, StateConfig } from "./config.js";
 import { acceptCookieBanner } from "./cookie-banner.js";
+import { checkKeyboard } from "./keyboard-check.js";
 import { waitForContent, type PageProblem } from "./page-readiness.js";
 import { PROXY_ERROR_HEADER } from "./pinned-proxy.js";
 import { DEFAULT_PAGE_STATE, type PageRun, type Viewport } from "./scan-model.js";
@@ -18,7 +19,7 @@ const STATE_SETTLE_MS = 300;
 
 export type PageScanOptions = Pick<
   ScanConfig,
-  "navigationTimeoutMs" | "contentTimeoutMs" | "pageTimeoutMs" | "minTextLength" | "cookieBanner"
+  "navigationTimeoutMs" | "contentTimeoutMs" | "pageTimeoutMs" | "minTextLength" | "cookieBanner" | "keyboard"
 >;
 
 /** Lets the caller look at a page while it is open. */
@@ -30,7 +31,7 @@ export interface PageHooks {
 const MAX_LINKS = 2_000;
 
 type PageFacts = Pick<PageRun, "finalUrl" | "title" | "httpStatus" | "cookieBanner">;
-type Result = Pick<Extract<PageRun, { status: "ok" }>, "findings" | "passedRuleIds">;
+type Result = Pick<Extract<PageRun, { status: "ok" }>, "findings" | "passedRuleIds" | "keyboard">;
 
 /** The first element of a state that applies to every page is not on this page. */
 class StateNotOnPageError extends Error {}
@@ -99,7 +100,7 @@ async function scanRun(
   try {
     result = await withTimeout(options.pageTimeoutMs, async () => {
       guarded = await session.openPage(viewport, warnings);
-      return loadAndAnalyze(session, guarded, url, options, facts, warnings, hooks, state);
+      return loadAndAnalyze(session, guarded, url, options, facts, warnings, hooks, state, viewport);
     });
   } catch (error) {
     if (error instanceof StateNotOnPageError) {
@@ -135,6 +136,7 @@ async function loadAndAnalyze(
   warnings: WarningLog,
   hooks: PageHooks,
   state: StateRequest | undefined,
+  viewport: Viewport,
 ): Promise<Result> {
   const { page } = guarded;
   let proxyFailed = false;
@@ -228,7 +230,17 @@ async function loadAndAnalyze(
         .slice(0, max)
         .map((link) => link.href), MAX_LINKS));
   }
-  return runAxe(page);
+  const result: Result = await runAxe(page);
+  if (options.keyboard.enabled && viewport.id === "desktop") {
+    try {
+      const keyboard = await checkKeyboard(page, options.keyboard);
+      result.findings.push(...keyboard.findings);
+      result.keyboard = keyboard.log;
+    } catch (error) {
+      warnings.add(`De toetsenbordcheck is niet afgerond: ${firstLine(error)}`);
+    }
+  }
+  return result;
 }
 
 async function openState(page: Page, { config, required }: StateRequest): Promise<void> {

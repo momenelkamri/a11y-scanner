@@ -15,6 +15,7 @@ const run: PageRun = {
   warnings: [],
   findings: [{
     ruleId: "image-alt",
+    source: "axe",
     norm: "wcag21",
     outcome: "fail",
     impact: "critical",

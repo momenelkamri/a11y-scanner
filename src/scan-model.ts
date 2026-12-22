@@ -40,8 +40,12 @@ export const findingNodeSchema = z.strictObject({
   summary: z.string(),
 });
 
+/** "keyboard" findings come from this tool's keyboard check, not from axe. */
+export const findingSourceSchema = z.enum(["axe", "keyboard"]);
+
 export const findingSchema = z.strictObject({
   ruleId: z.string().min(1),
+  source: findingSourceSchema,
   norm: normSchema,
   outcome: outcomeSchema,
   impact: impactSchema.nullable(),
@@ -51,6 +55,23 @@ export const findingSchema = z.strictObject({
   description: z.string(),
   helpUrl: z.string(),
   nodes: z.array(findingNodeSchema).min(1),
+}).refine(
+  (finding) => finding.source === "axe" || finding.outcome === "review",
+  { message: "een bevinding van de toetsenbordcheck moet altijd handmatig worden geverifieerd", path: ["outcome"] },
+);
+
+/** One element reached with the Tab key, in order. */
+export const keyboardStopSchema = z.strictObject({
+  target: findingNodeSchema.shape.target,
+  description: z.string(),
+  /** Whether the element looked different with focus; null when unknown. */
+  focusVisible: z.boolean().nullable(),
+});
+
+export const keyboardLogSchema = z.strictObject({
+  stops: z.array(keyboardStopSchema),
+  /** end: focus left the page after the last element; limit: maxTabStops reached; trap: focus got stuck. */
+  ending: z.enum(["end", "limit", "trap"]),
 });
 
 export const unreliableReasonSchema = z.enum([
@@ -92,6 +113,8 @@ export const pageRunSchema = z.discriminatedUnion("status", [
     status: z.literal("ok"),
     findings: z.array(findingSchema),
     passedRuleIds: z.array(z.string()),
+    /** Only for the desktop viewport in the default state. */
+    keyboard: keyboardLogSchema.optional(),
   }),
   z.strictObject({
     ...runBase,
@@ -111,6 +134,7 @@ export const pageSchema = z.strictObject({
 export const issueSchema = z.strictObject({
   id: z.string().min(1),
   ruleId: z.string().min(1),
+  source: findingSourceSchema,
   norm: normSchema,
   outcome: outcomeSchema,
   impact: impactSchema.nullable(),
@@ -163,6 +187,8 @@ export type Norm = z.infer<typeof normSchema>;
 export type Outcome = z.infer<typeof outcomeSchema>;
 export type FindingNode = z.infer<typeof findingNodeSchema>;
 export type Finding = z.infer<typeof findingSchema>;
+export type KeyboardStop = z.infer<typeof keyboardStopSchema>;
+export type KeyboardLog = z.infer<typeof keyboardLogSchema>;
 export type UnreliableReason = z.infer<typeof unreliableReasonSchema>;
 export type CookieBannerStatus = z.infer<typeof cookieBannerStatusSchema>;
 export type PageRun = z.infer<typeof pageRunSchema>;
