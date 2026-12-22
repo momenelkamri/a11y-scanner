@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import axe from "axe-core";
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
 import { isCliEntry } from "./cli-entry.js";
@@ -15,7 +15,9 @@ import {
   readSitemaps,
   type CrawlTarget,
 } from "./crawler.js";
+import { buildIssues } from "./issues.js";
 import { scanPage, scanState } from "./page-scanner.js";
+import { SCREENSHOT_FOLDER, ScreenshotStore } from "./screenshots.js";
 import { SCAN_SCHEMA_VERSION, type PageRun, type ScannedPage, type SiteScan, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession } from "./scan-session.js";
 import { InvalidInputError } from "./schema-errors.js";
@@ -36,6 +38,8 @@ const USAGE = `Gebruik: npm run scan -- <url> [opties]
 
 export interface ScanSiteOptions {
   policy?: UrlPolicy;
+  /** Folder for one screenshot per issue; no screenshots without it. */
+  screenshotDirectory?: string;
   /** Called once per page, in the order the pages finish. */
   onPage?: (page: ScannedPage) => void;
 }
@@ -76,6 +80,9 @@ export async function scanSite(
       queue.add(page, "sitemap");
     }
 
+    const screenshots = options.screenshotDirectory === undefined
+      ? undefined
+      : new ScreenshotStore(options.screenshotDirectory);
     const pages: ScannedPage[] = [];
     await runWorkers(queue, config, async ({ url, source }, index) => {
       const runs: PageRun[] = [];
@@ -85,6 +92,7 @@ export async function scanSite(
         }
         const run = await scanPage(session, url, viewport, config, {
           onLinks: (links) => links.forEach((link) => queue.add(link, "link")),
+          screenshots,
         });
         runs.push(run);
         if (source === "start" && run.finalUrl !== null) {
@@ -96,7 +104,7 @@ export async function scanSite(
         }
         for (const { state, required } of statesFor(config, target, url, viewport)) {
           await delay(config.pauseMs);
-          const stateRun = await scanState(session, url, viewport, state, required, config);
+          const stateRun = await scanState(session, url, viewport, state, required, config, { screenshots });
           if (stateRun !== undefined) {
             runs.push(stateRun);
           }
@@ -125,6 +133,7 @@ export async function scanSite(
         warnings: crawlWarnings,
       },
       pages,
+      issues: buildIssues(pages, screenshots?.saved),
     };
   } finally {
     await session.close();
@@ -202,13 +211,24 @@ async function runWorkers(
   await Promise.all(Array.from({ length: config.concurrency }, worker));
 }
 
+async function exists(path: string): Promise<boolean> {
+  return access(path).then(() => true, () => false);
+}
+
 function delay(ms: number): Promise<void> {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
-export async function writeSiteScan(scan: SiteScan, directory: string): Promise<string> {
-  await mkdir(directory, { recursive: true });
-  const path = resolve(directory, `scan-${scan.startedAt.replace(/[:.]/g, "-")}.json`);
+export const SCAN_FILE = "scan.json";
+
+/** Each scan gets its own folder, for the scan file, screenshots and reports. */
+export function scanFolder(directory: string, startedAt: Date): string {
+  return resolve(directory, `scan-${startedAt.toISOString().replace(/[:.]/g, "-")}`);
+}
+
+export async function writeSiteScan(scan: SiteScan, folder: string): Promise<string> {
+  await mkdir(folder, { recursive: true });
+  const path = join(folder, SCAN_FILE);
   // "wx" refuses to overwrite an earlier scan.
   await writeFile(path, `${JSON.stringify(scan, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
   return path;
@@ -259,12 +279,25 @@ export async function main(args: string[]): Promise<void> {
   }
   const policy = values["allow-local"] ? allowLocalTarget(positionals[0]) : PUBLIC_ONLY;
   const target = parsePublicHttpUrl(positionals[0], policy);
-  const scan = await scanSite(target.toString(), config, {
-    policy,
-    onPage: (page) => console.log(`${page.url}\n${page.runs.map((run) => `  ${describeRun(run)}`).join("\n")}`),
-  });
   const directory = values.out ?? resolve("reports", target.hostname.replace(/[^a-z0-9.-]+/gi, "-"));
-  console.log(`\nResultaat: ${await writeSiteScan(scan, directory)}`);
+  const folder = scanFolder(directory, new Date());
+  if (await exists(folder)) {
+    throw new Error(`${folder} bestaat al.`);
+  }
+  let scan: SiteScan;
+  try {
+    scan = await scanSite(target.toString(), config, {
+      policy,
+      screenshotDirectory: join(folder, SCREENSHOT_FOLDER),
+      onPage: (page) => console.log(`${page.url}\n${page.runs.map((run) => `  ${describeRun(run)}`).join("\n")}`),
+    });
+  } catch (error) {
+    // Only this scan's own folder, which holds nothing but its screenshots.
+    await rm(folder, { recursive: true, force: true });
+    throw error;
+  }
+  console.log(`\nResultaat: ${await writeSiteScan(scan, folder)}`);
+  console.log(`${scan.pages.length} pagina's gescand, ${scan.issues.length} unieke bevindingen.`);
 
   if (scan.pages.every(({ runs }) => runs.every(({ status }) => status === "unreliable"))) {
     throw new Error("Geen enkele pagina is betrouwbaar gescand. Gebruik dit resultaat niet als rapport.");

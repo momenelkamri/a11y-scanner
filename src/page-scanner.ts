@@ -3,6 +3,7 @@ import { runAxe } from "./axe-findings.js";
 import type { ScanConfig, StateConfig } from "./config.js";
 import { acceptCookieBanner } from "./cookie-banner.js";
 import { checkKeyboard } from "./keyboard-check.js";
+import { captureFindings, type ScreenshotStore } from "./screenshots.js";
 import { waitForContent, type PageProblem } from "./page-readiness.js";
 import { PROXY_ERROR_HEADER } from "./pinned-proxy.js";
 import { DEFAULT_PAGE_STATE, type PageRun, type Viewport } from "./scan-model.js";
@@ -26,6 +27,8 @@ export type PageScanOptions = Pick<
 export interface PageHooks {
   /** Receives every link on a page that loaded correctly. */
   onLinks?: (links: string[]) => void;
+  /** Where to keep a screenshot of each issue. */
+  screenshots?: ScreenshotStore;
 }
 
 const MAX_LINKS = 2_000;
@@ -210,7 +213,9 @@ async function loadAndAnalyze(
     if (guarded.blockedNavigation() !== undefined) {
       throw navigationProblem("geblokkeerd");
     }
-    return runAxe(page);
+    const result = await runAxe(page);
+    await capture(page, result.findings, hooks, warnings);
+    return result;
   }
 
   await scrollThrough(page);
@@ -231,16 +236,31 @@ async function loadAndAnalyze(
         .map((link) => link.href), MAX_LINKS));
   }
   const result: Result = await runAxe(page);
+  await capture(page, result.findings, hooks, warnings);
   if (options.keyboard.enabled && viewport.id === "desktop") {
     try {
       const keyboard = await checkKeyboard(page, options.keyboard);
       result.findings.push(...keyboard.findings);
       result.keyboard = keyboard.log;
+      // Without focus, so the screenshot shows what the visitor sees.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+      await capture(page, keyboard.findings, hooks, warnings);
     } catch (error) {
       warnings.add(`De toetsenbordcheck is niet afgerond: ${firstLine(error)}`);
     }
   }
   return result;
+}
+
+async function capture(page: Page, findings: Result["findings"], hooks: PageHooks, warnings: WarningLog): Promise<void> {
+  if (hooks.screenshots === undefined) {
+    return;
+  }
+  try {
+    await captureFindings(page, findings, hooks.screenshots);
+  } catch (error) {
+    warnings.add(`Niet alle schermafbeeldingen konden worden gemaakt: ${firstLine(error)}`);
+  }
 }
 
 async function openState(page: Page, { config, required }: StateRequest): Promise<void> {

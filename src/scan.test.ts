@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -23,9 +23,16 @@ test("scans a local site from the command line and writes a valid scan file", as
   assert.deepEqual(await readdir(directory), []);
 
   await main([`${shop.origin}/producten`, "--allow-local", "--max-pages", "2", "--out", directory]);
-  const [file] = await readdir(directory);
-  const scan = parseSiteScan(await readFile(join(directory, file), "utf8"), file);
+  const [folder] = await readdir(directory);
+  assert.match(folder, /^scan-\d{4}-\d\d-\d\dT/);
+  const file = join(directory, folder, "scan.json");
+  const scan = parseSiteScan(await readFile(file, "utf8"), file);
   assert.equal(scan.pages.length, 2);
+  assert.ok(scan.issues.length > 0);
+  for (const { screenshot } of scan.issues) {
+    assert.ok(screenshot !== null);
+    await access(join(directory, folder, screenshot));
+  }
   assert.equal(scan.pages[0].url, `${shop.origin}/producten`);
   assert.deepEqual(scan.pages[0].runs.map(({ viewport, status }) => [viewport.id, status]), [
     ["desktop", "ok"],

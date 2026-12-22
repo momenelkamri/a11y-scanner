@@ -145,8 +145,8 @@ export const issueSchema = z.strictObject({
     stateId: z.string().min(1),
     node: findingNodeSchema,
   })).min(1),
-  /** Path relative to the scan file. */
-  screenshot: z.string().nullable(),
+  /** Path relative to the scan file; nothing else, so a report cannot be sent elsewhere. */
+  screenshot: z.string().regex(/^screenshots\/[a-z0-9-]+\.jpg$/, "moet screenshots/<id>.jpg zijn").nullable(),
 });
 
 /** How the pages were chosen. */
@@ -175,8 +175,8 @@ export const siteScanSchema = z.strictObject({
   finishedAt: z.iso.datetime(),
   crawl: crawlSchema,
   pages: z.array(pageSchema).min(1),
-  /** Absent until findings have been deduplicated. */
-  issues: z.array(issueSchema).optional(),
+  /** Every finding, combined over pages, viewports and states. */
+  issues: z.array(issueSchema),
 });
 
 export type Viewport = z.infer<typeof viewportSchema>;

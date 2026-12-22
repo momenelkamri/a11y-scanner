@@ -30,7 +30,7 @@ const run: PageRun = {
 };
 
 function scanWith(runs: unknown[], extra: Record<string, unknown> = {}): string {
-  const scan: Record<keyof Omit<SiteScan, "issues">, unknown> = {
+  const scan: Record<keyof SiteScan, unknown> = {
     schemaVersion: 1,
     tool: { name: "accessibility-scanner", version: "0", axeVersion: "4", browserVersion: "1" },
     startUrl: "https://shop.example/",
@@ -38,6 +38,7 @@ function scanWith(runs: unknown[], extra: Record<string, unknown> = {}): string 
     finishedAt: "2026-12-21T10:00:01.000Z",
     crawl: { maxPages: 25, sitemap: { status: "not-found", files: [], pages: 0 }, skippedPages: 0, warnings: [] },
     pages: [{ url: "https://shop.example/", source: "start", runs }],
+    issues: [],
   };
   return JSON.stringify({ ...scan, ...extra });
 }
