@@ -21,6 +21,7 @@ import { SCREENSHOT_FOLDER, ScreenshotStore } from "./screenshots.js";
 import { SCAN_SCHEMA_VERSION, type PageRun, type ScannedPage, type SiteScan, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession } from "./scan-session.js";
 import { InvalidInputError } from "./schema-errors.js";
+import { parseLanguage, printReport, writeManualTemplate, writeReport } from "./site-report.js";
 import {
   PUBLIC_ONLY,
   allowLocalTarget,
@@ -33,6 +34,7 @@ const USAGE = `Gebruik: npm run scan -- <url> [opties]
 
   --config <bestand>  Configuratiebestand (JSON)
   --max-pages <n>     Hoeveel pagina's hoogstens (standaard 25, of de waarde uit de configuratie)
+  --lang nl|en        Taal van het rapport (standaard uit de configuratie, anders nl)
   --out <map>         Map voor de resultaten (standaard: reports/<host>)
   --allow-local       Sta dit ene lokale adres toe, alleen voor testomgevingen`;
 
@@ -256,6 +258,7 @@ export async function main(args: string[]): Promise<void> {
       options: {
         config: { type: "string" },
         "max-pages": { type: "string" },
+        lang: { type: "string" },
         out: { type: "string" },
         "allow-local": { type: "boolean", default: false },
         help: { type: "boolean", default: false },
@@ -277,6 +280,9 @@ export async function main(args: string[]): Promise<void> {
   if (values["max-pages"] !== undefined) {
     config = parseConfig({ ...config, maxPages: Number(values["max-pages"]) }, "--max-pages");
   }
+  if (values.lang !== undefined) {
+    config.language = parseLanguage(values.lang);
+  }
   const policy = values["allow-local"] ? allowLocalTarget(positionals[0]) : PUBLIC_ONLY;
   const target = parsePublicHttpUrl(positionals[0], policy);
   const directory = values.out ?? resolve("reports", target.hostname.replace(/[^a-z0-9.-]+/gi, "-"));
@@ -296,12 +302,21 @@ export async function main(args: string[]): Promise<void> {
     await rm(folder, { recursive: true, force: true });
     throw error;
   }
-  console.log(`\nResultaat: ${await writeSiteScan(scan, folder)}`);
+  const scanPath = await writeSiteScan(scan, folder);
+  console.log(`\nResultaat: ${scanPath}`);
   console.log(`${scan.pages.length} pagina's gescand, ${scan.issues.length} unieke bevindingen.`);
 
   if (scan.pages.every(({ runs }) => runs.every(({ status }) => status === "unreliable"))) {
-    throw new Error("Geen enkele pagina is betrouwbaar gescand. Gebruik dit resultaat niet als rapport.");
+    throw new Error("Geen enkele pagina is betrouwbaar gescand. Er is daarom geen rapport gemaakt.");
   }
+
+  for (const warning of scan.crawl.warnings) {
+    console.log(`Let op: ${warning}`);
+  }
+  const manualPath = await writeManualTemplate(folder, config.language);
+  printReport(await writeReport(scanPath, { config, configPath: values.config }));
+  console.log(`Vul ${manualPath} in en maak het rapport opnieuw met: npm run report -- ${scanPath}` +
+    (values.config === undefined ? "" : ` --config ${values.config}`));
 }
 
 if (isCliEntry(import.meta.url, process.argv[1])) {

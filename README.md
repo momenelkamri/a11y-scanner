@@ -17,12 +17,39 @@ This project intentionally pins Playwright and Playwright Core to 1.62.1 because
 npm run scan -- https://example.com --config config.json --out reports/client
 ```
 
-This is the new core. It currently scans one page at 1280px and 390px and writes
-a versioned JSON file (`src/scan-model.ts`). WCAG 2.1 failures, WCAG 2.2
-results, best practices and undecided results are kept apart. A page that is
-empty, blocked by a bot check, an error page or too slow is stored as
-`unreliable`, without findings, so it never counts as clean. All settings and
-their defaults are in `src/config.ts`; invalid settings are reported by name.
+This is the new core. It crawls the site, scans every page at 1280px and 390px,
+and writes one folder per scan with `scan.json` (`src/scan-model.ts`),
+`screenshots/`, `handmatig.json`, `rapport.html` and `rapport.pdf`. WCAG 2.1
+failures, WCAG 2.2 results, best practices and undecided results are kept
+apart. A page that is empty, blocked by a bot check, an error page or too slow
+is stored as `unreliable`, without findings, so it never counts as clean. All
+settings and their defaults are in `src/config.ts`; invalid settings are
+reported by name.
+
+### Report
+
+```bash
+npm run report -- reports/client/scan-<time>/scan.json --config config.json --lang nl
+```
+
+This makes the report again without a new scan and replaces the earlier
+`rapport.html` and `rapport.pdf`. The house style comes from the configuration;
+the logo path is relative to that file:
+
+```json
+{ "report": { "clientName": "Shop", "companyName": "Agency", "logo": "logo.svg", "color": "#0f766e" } }
+```
+
+A colour that is too light for readable text is darkened. Record the manual
+check in `handmatig.json`, next to the scan, and make the report again. Each
+item has a `status` (`not-checked`, `ok`, `problem` or `not-applicable`) and
+`notes`, which are required for a problem. `--manual <file>` reads another file.
+
+Explanations and code examples are fixed texts per rule in `src/rule-texts.ts`.
+A rule without one gets a general text, and the command names it. The score is
+calculated in `src/report-model.ts` and explained in the report. The legal text
+in `src/report-texts.ts` carries the date on which it was checked: compare it
+with its sources again, and update that date, when the law or standard changes.
 
 `--allow-local` permits the exact host and port of the start URL, for test
 environments only. Other private addresses and cloud metadata stay blocked.
@@ -33,8 +60,9 @@ npm run testsite -- --no-cookies   # serves the test shop on http://127.0.0.1:41
 npm run scan -- http://127.0.0.1:4173/producten --allow-local
 ```
 
-Without `--no-cookies` the shop shows a cookie wall. The scanner cannot accept
-it yet, so it correctly reports those pages as unreliable.
+Without `--no-cookies` the shop shows a cookie wall. Configure
+`"cookieBanner": { "acceptSelectors": ["#cookies-accepteren"] }` to accept it;
+otherwise those pages are correctly reported as unreliable.
 
 The commands below still work and will be replaced.
 

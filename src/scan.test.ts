@@ -27,6 +27,9 @@ test("scans a local site from the command line and writes a valid scan file", as
   assert.match(folder, /^scan-\d{4}-\d\d-\d\dT/);
   const file = join(directory, folder, "scan.json");
   const scan = parseSiteScan(await readFile(file, "utf8"), file);
+  for (const name of ["rapport.html", "rapport.pdf", "handmatig.json"]) {
+    await access(join(directory, folder, name));
+  }
   assert.equal(scan.pages.length, 2);
   assert.ok(scan.issues.length > 0);
   for (const { screenshot } of scan.issues) {
