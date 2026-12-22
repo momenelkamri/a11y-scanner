@@ -6,9 +6,10 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
 import { isCliEntry } from "./cli-entry.js";
-import { loadConfig, type ScanConfig } from "./config.js";
+import { loadConfig, parseConfig, type ScanConfig } from "./config.js";
+import { CrawlQueue, orderForVariety, readSitemaps, type CrawlTarget } from "./crawler.js";
 import { scanPage } from "./page-scanner.js";
-import { SCAN_SCHEMA_VERSION, type PageRun, type SiteScan } from "./scan-model.js";
+import { SCAN_SCHEMA_VERSION, type PageRun, type ScannedPage, type SiteScan } from "./scan-model.js";
 import { VIEWPORTS, startScanSession } from "./scan-session.js";
 import { InvalidInputError } from "./schema-errors.js";
 import {
@@ -22,27 +23,70 @@ import {
 const USAGE = `Gebruik: npm run scan -- <url> [opties]
 
   --config <bestand>  Configuratiebestand (JSON)
+  --max-pages <n>     Hoeveel pagina's hoogstens (standaard 25, of de waarde uit de configuratie)
   --out <map>         Map voor de resultaten (standaard: reports/<host>)
   --allow-local       Sta dit ene lokale adres toe, alleen voor testomgevingen`;
 
+export interface ScanSiteOptions {
+  policy?: UrlPolicy;
+  /** Called once per page, in the order the pages finish. */
+  onPage?: (page: ScannedPage) => void;
+}
+
+/**
+ * Scans the start page, the critical pages and the pages found in the sitemap
+ * or through links, up to `maxPages`. Every page is scanned in every viewport.
+ */
 export async function scanSite(
   startUrl: string,
   config: ScanConfig,
-  policy: UrlPolicy = PUBLIC_ONLY,
-  onRun: (run: PageRun) => void = () => undefined,
+  options: ScanSiteOptions = {},
 ): Promise<SiteScan> {
+  const policy = options.policy ?? PUBLIC_ONLY;
   const target = parsePublicHttpUrl(startUrl, policy);
   await assertPublicDnsResolution(target, policy);
 
   const startedAt = new Date().toISOString();
   const session = await startScanSession(policy);
   try {
-    const runs: PageRun[] = [];
-    for (const viewport of VIEWPORTS) {
-      const run = await scanPage(session, target.toString(), viewport, config);
-      runs.push(run);
-      onRun(run);
+    const queue = new CrawlQueue(target, config.maxPages, policy);
+    queue.add(target.toString(), "start");
+    const crawlWarnings: string[] = [];
+    for (const address of config.criticalUrls) {
+      if (!queue.add(address, "critical", target.toString())) {
+        crawlWarnings.push(`Kritieke pagina ${address} overgeslagen: geen pagina van deze site, dubbel of boven de limiet.`);
+      }
     }
+
+    const sitemap = await readSitemaps(session, target, queue, config);
+    crawlWarnings.push(...sitemap.warnings);
+    for (const page of orderForVariety(sitemap.pages)) {
+      queue.add(page, "sitemap");
+    }
+
+    const pages: ScannedPage[] = [];
+    await runWorkers(queue, config, async ({ url, source }, index) => {
+      const runs: PageRun[] = [];
+      for (const [number, viewport] of VIEWPORTS.entries()) {
+        if (number > 0) {
+          await delay(config.pauseMs);
+        }
+        runs.push(await scanPage(session, url, viewport, config, {
+          onLinks: (links) => links.forEach((link) => queue.add(link, "link")),
+        }));
+        if (source === "start") {
+          // A redirect to "www." or https moves the whole site.
+          const finalUrl = runs.at(-1)?.finalUrl;
+          if (finalUrl) {
+            queue.addHost(finalUrl);
+          }
+        }
+      }
+      const page: ScannedPage = { url, source, runs };
+      pages[index] = page;
+      options.onPage?.(page);
+    });
+
     return {
       schemaVersion: SCAN_SCHEMA_VERSION,
       tool: {
@@ -54,11 +98,66 @@ export async function scanSite(
       startUrl: target.toString(),
       startedAt,
       finishedAt: new Date().toISOString(),
-      pages: [{ url: target.toString(), source: "start", runs }],
+      crawl: {
+        maxPages: config.maxPages,
+        sitemap: { status: sitemap.status, files: sitemap.files, pages: sitemap.pages.length },
+        skippedPages: queue.skippedCount,
+        warnings: crawlWarnings,
+      },
+      pages,
     };
   } finally {
     await session.close();
   }
+}
+
+/**
+ * Scans the queue with `concurrency` pages at a time, pausing between pages.
+ * A worker that finds the queue empty waits while others may still add links.
+ */
+async function runWorkers(
+  queue: CrawlQueue,
+  config: Pick<ScanConfig, "concurrency" | "pauseMs">,
+  scan: (target: CrawlTarget, index: number) => Promise<void>,
+): Promise<void> {
+  let active = 0;
+  let wake: (() => void) | undefined;
+  let changed = new Promise<void>((resolve) => { wake = resolve; });
+  const notify = (): void => {
+    wake?.();
+    changed = new Promise<void>((resolve) => { wake = resolve; });
+  };
+
+  const worker = async (): Promise<void> => {
+    let first = true;
+    for (;;) {
+      const next = queue.next();
+      if (next === undefined) {
+        if (active === 0) {
+          notify();
+          return;
+        }
+        await changed;
+        continue;
+      }
+      if (!first) {
+        await delay(config.pauseMs);
+      }
+      first = false;
+      active += 1;
+      try {
+        await scan(next.target, next.index);
+      } finally {
+        active -= 1;
+        notify();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: config.concurrency }, worker));
+}
+
+function delay(ms: number): Promise<void> {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
 export async function writeSiteScan(scan: SiteScan, directory: string): Promise<string> {
@@ -90,6 +189,7 @@ export async function main(args: string[]): Promise<void> {
       allowPositionals: true,
       options: {
         config: { type: "string" },
+        "max-pages": { type: "string" },
         out: { type: "string" },
         "allow-local": { type: "boolean", default: false },
         help: { type: "boolean", default: false },
@@ -107,10 +207,16 @@ export async function main(args: string[]): Promise<void> {
     throw new InvalidInputError(`Geef precies één adres op.\n\n${USAGE}`);
   }
 
-  const config = await loadConfig(values.config);
+  let config = await loadConfig(values.config);
+  if (values["max-pages"] !== undefined) {
+    config = parseConfig({ ...config, maxPages: Number(values["max-pages"]) }, "--max-pages");
+  }
   const policy = values["allow-local"] ? allowLocalTarget(positionals[0]) : PUBLIC_ONLY;
   const target = parsePublicHttpUrl(positionals[0], policy);
-  const scan = await scanSite(target.toString(), config, policy, (run) => console.log(describeRun(run)));
+  const scan = await scanSite(target.toString(), config, {
+    policy,
+    onPage: (page) => console.log(`${page.url}\n${page.runs.map((run) => `  ${describeRun(run)}`).join("\n")}`),
+  });
   const directory = values.out ?? resolve("reports", target.hostname.replace(/[^a-z0-9.-]+/gi, "-"));
   console.log(`\nResultaat: ${await writeSiteScan(scan, directory)}`);
 

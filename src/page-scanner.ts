@@ -18,6 +18,14 @@ export type PageScanOptions = Pick<
   "navigationTimeoutMs" | "contentTimeoutMs" | "pageTimeoutMs" | "minTextLength"
 >;
 
+/** Lets the caller look at a page while it is open. */
+export interface PageHooks {
+  /** Receives every link on a page that loaded correctly. */
+  onLinks?: (links: string[]) => void;
+}
+
+const MAX_LINKS = 2_000;
+
 type PageFacts = Pick<PageRun, "finalUrl" | "title" | "httpStatus">;
 type Result = Pick<Extract<PageRun, { status: "ok" }>, "findings" | "passedRuleIds">;
 
@@ -39,6 +47,7 @@ export async function scanPage(
   url: string,
   viewport: Viewport,
   options: PageScanOptions,
+  hooks: PageHooks = {},
 ): Promise<PageRun> {
   const startedAt = new Date();
   const warnings = new WarningLog();
@@ -50,7 +59,7 @@ export async function scanPage(
   try {
     result = await withTimeout(options.pageTimeoutMs, async () => {
       guarded = await session.openPage(viewport, warnings);
-      return loadAndAnalyze(session, guarded, url, options, facts, warnings);
+      return loadAndAnalyze(session, guarded, url, options, facts, warnings, hooks);
     });
   } catch (error) {
     problem = error instanceof UnreliablePageError
@@ -81,6 +90,7 @@ async function loadAndAnalyze(
   options: PageScanOptions,
   facts: PageFacts,
   warnings: WarningLog,
+  hooks: PageHooks,
 ): Promise<Result> {
   const { page } = guarded;
   let proxyFailed = false;
@@ -136,6 +146,12 @@ async function loadAndAnalyze(
   }
 
   await scrollThrough(page);
+  if (hooks.onLinks !== undefined) {
+    hooks.onLinks(await page.evaluate((max) =>
+      [...document.querySelectorAll<HTMLAnchorElement | HTMLAreaElement>("a[href], area[href]")]
+        .slice(0, max)
+        .map((link) => link.href), MAX_LINKS));
+  }
   return runAxe(page);
 }
 

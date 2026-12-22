@@ -116,6 +116,19 @@ export const issueSchema = z.strictObject({
   screenshot: z.string().nullable(),
 });
 
+/** How the pages were chosen. */
+export const crawlSchema = z.strictObject({
+  maxPages: z.number().int().positive(),
+  sitemap: z.strictObject({
+    status: z.enum(["found", "not-found"]),
+    files: z.array(z.string()),
+    pages: z.number().int().nonnegative(),
+  }),
+  /** Pages that were found but did not fit within maxPages. */
+  skippedPages: z.number().int().nonnegative(),
+  warnings: z.array(z.string()),
+});
+
 export const siteScanSchema = z.strictObject({
   schemaVersion: z.literal(SCAN_SCHEMA_VERSION),
   tool: z.strictObject({
@@ -127,6 +140,7 @@ export const siteScanSchema = z.strictObject({
   startUrl: z.url(),
   startedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime(),
+  crawl: crawlSchema,
   pages: z.array(pageSchema).min(1),
   /** Absent until findings have been deduplicated. */
   issues: z.array(issueSchema).optional(),
@@ -143,6 +157,7 @@ export type Finding = z.infer<typeof findingSchema>;
 export type UnreliableReason = z.infer<typeof unreliableReasonSchema>;
 export type PageRun = z.infer<typeof pageRunSchema>;
 export type ScannedPage = z.infer<typeof pageSchema>;
+export type Crawl = z.infer<typeof crawlSchema>;
 export type Issue = z.infer<typeof issueSchema>;
 export type SiteScan = z.infer<typeof siteScanSchema>;
 

@@ -34,6 +34,7 @@ function scanWith(runs: unknown[], extra: Record<string, unknown> = {}): string 
     startUrl: "https://shop.example/",
     startedAt: "2026-12-21T10:00:00.000Z",
     finishedAt: "2026-12-21T10:00:01.000Z",
+    crawl: { maxPages: 25, sitemap: { status: "not-found", files: [], pages: 0 }, skippedPages: 0, warnings: [] },
     pages: [{ url: "https://shop.example/", source: "start", runs }],
   };
   return JSON.stringify({ ...scan, ...extra });

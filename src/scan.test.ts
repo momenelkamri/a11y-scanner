@@ -19,9 +19,11 @@ test("scans a local site from the command line and writes a valid scan file", as
   await assert.rejects(main([shop.origin, "--out", directory]), /Blocked non-public IP address/);
   assert.deepEqual(await readdir(directory), []);
 
-  await main([`${shop.origin}/producten`, "--allow-local", "--out", directory]);
+  await main([`${shop.origin}/producten`, "--allow-local", "--max-pages", "2", "--out", directory]);
   const [file] = await readdir(directory);
   const scan = parseSiteScan(await readFile(join(directory, file), "utf8"), file);
+  assert.equal(scan.pages.length, 2);
+  assert.equal(scan.pages[0].url, `${shop.origin}/producten`);
   assert.deepEqual(scan.pages[0].runs.map(({ viewport, status }) => [viewport.id, status]), [
     ["desktop", "ok"],
     ["mobile", "ok"],
@@ -32,4 +34,6 @@ test("explains wrong arguments", async () => {
   await assert.rejects(main([]), /Geef precies één adres op/);
   await assert.rejects(main(["https://example.com", "--onbekend"]), /--onbekend/);
   await assert.rejects(main(["https://example.com", "--config", "/bestaat/niet.json"]), /kan niet worden gelezen/);
+  await assert.rejects(main(["https://example.com", "--max-pages", "veel"]), /maxPages: moet een getal zijn/);
+  await assert.rejects(main(["https://example.com", "--max-pages", "0"]), /maxPages: moet minstens 1 zijn/);
 });
