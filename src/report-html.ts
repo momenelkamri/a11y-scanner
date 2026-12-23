@@ -1,11 +1,12 @@
 import { html, type HtmlValue, SafeHtml } from "./html.js";
 import { FOCUS_VISIBLE_RULE } from "./keyboard-check.js";
 import { MANUAL_CHECK_ITEMS, type ManualCheck } from "./manual-check.js";
-import { readContrast, readContrastObstacle, type ReportModel, type RuleGroup } from "./report-model.js";
+import { countByImpact, planRepairs, readContrast, readContrastObstacle, type Phase, type ReportModel, type RuleGroup } from "./report-model.js";
 import { REPORT_TEXTS, WCAG_SOURCE, formatDate, type ReportTexts } from "./report-texts.js";
 import type { Impact, Issue, PageRun } from "./scan-model.js";
 
 const TOP_PRIORITIES = 5;
+const PHASES: Phase[] = ["now", "next", "later"];
 /** Elements shown with screenshot and code; the others go in a short list. */
 const DETAILED_ISSUES = 4;
 const LISTED_ISSUES = 25;
@@ -66,7 +67,9 @@ a { color: var(--brand); text-decoration: underline; }
 a:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
 .skip { position: absolute; left: -9999px; } .skip:focus { left: 16px; top: 16px; padding: 8px 16px; background: #fff; }
 h1, h2, h3, h4 { line-height: 1.2; margin: 0; text-wrap: balance; }
-h2 { font-size: 30px; margin: 72px 0 16px; padding-top: 16px; border-top: 6px solid var(--brand); }
+main > section { margin-top: 72px; padding-top: 16px; border-top: 6px solid var(--brand); }
+.part { margin: 0 0 4px; color: var(--soft); font-size: 14px; }
+h2 { font-size: 30px; margin: 0 0 16px; }
 h3 { font-size: 21px; margin: 32px 0 8px; }
 h4 { font-size: 16px; margin: 20px 0 4px; }
 p { margin: 0 0 12px; max-width: 70ch; }
@@ -80,21 +83,16 @@ ul, ol { margin: 0 0 12px; padding-left: 22px; } li { margin-bottom: 4px; }
 .cover .site { font-size: 24px; color: var(--brand); margin-bottom: 56px; }
 dl { margin: 0; } dt { color: var(--soft); font-size: 14px; } dd { margin: 0 0 12px; font-weight: 500; }
 .cover dl { border-left: 6px solid var(--brand); padding-left: 20px; }
-.toc { margin-top: 48px; } .toc h2 { font-size: 21px; margin: 0 0 8px; padding: 0; border: 0; }
-.toc ol { columns: 2; column-gap: 40px; }
-.score { display: flex; gap: 32px; align-items: center; margin: 24px 0; }
-.score-value { flex: none; width: 190px; padding: 20px; color: #fff; background: var(--brand); }
-.score-value strong { display: block; font-size: 72px; line-height: 1; letter-spacing: -0.03em; }
-.score-value span { display: block; font-size: 15px; }
-.score-text p:first-child { font-size: 20px; line-height: 1.4; }
-.figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 24px 0; padding: 0; list-style: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.figures li { margin: 0; padding: 12px 12px 12px 0; } .figures strong { display: block; font-size: 30px; line-height: 1.2; }
+.toc { margin-top: 48px; } .toc h2 { font-size: 21px; margin: 0 0 8px; }
+.toc-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; } .toc h3 { font-size: 16px; margin: 8px 0; }
+.conclusion { font-size: 22px; line-height: 1.4; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0; margin: 24px 0; padding: 0; list-style: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.figures li { margin: 0; padding: 12px 12px 12px 0; } .figures strong { display: block; font-size: 44px; line-height: 1.1; margin-bottom: 4px; }
 .notice { padding: 12px 16px; background: #fff6dd; border: 1px solid #b98900; max-width: none; }
-.priorities { list-style: none; padding: 0; counter-reset: priority; }
-.priorities li { counter-increment: priority; position: relative; padding: 12px 0 12px 48px; margin: 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
-.priorities li::before { content: counter(priority) / ""; position: absolute; left: 0; top: 8px; font-size: 28px; font-weight: 700; color: var(--brand); }
-.priorities p { margin: 2px 0 0; }
-.badge { display: inline-block; padding: 1px 10px; font-size: 14px; font-weight: 500; color: #fff; background: #44525c; }
+.priorities th { font-weight: 700; } .priorities th:first-child { width: 27%; } .priorities th:nth-child(n+3) { width: 13%; } .cell-label { display: none; }
+.plan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin: 16px 0 24px; } .plan h4 { margin: 0 0 4px; padding-top: 8px; border-top: 3px solid var(--brand); font-size: 18px; }
+.overview .kind th { padding-top: 20px; font-weight: 700; border-bottom-color: var(--ink); }
+.badge { display: inline-block; white-space: nowrap; padding: 1px 10px; font-size: 14px; font-weight: 500; color: #fff; background: #44525c; }
 .badge.critical { background: #8c1c1c; } .badge.serious { background: #9a4300; } .badge.moderate { background: #6a5600; } .badge.verify { color: var(--ink); background: #fff; outline: 1px solid var(--ink); outline-offset: -1px; }
 .rule { margin: 0 0 40px; } .rule > h3 { font-size: 24px; margin-top: 40px; }
 .facts { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 24px; margin: 12px 0 16px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -114,21 +112,22 @@ th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-
 tbody th { font-weight: 500; } .question { font-weight: 400; } tr { break-inside: avoid; } .number { text-align: right; padding-right: 0; }
 .end { height: 64px; }
 @media (max-width: 640px) {
-  .cover h1 { font-size: 42px; margin-top: 48px; } .score { display: block; } .score-value { margin-bottom: 16px; }
-  .figures, .facts { grid-template-columns: 1fr 1fr; } .examples { grid-template-columns: 1fr; } .toc ol { columns: 1; }
+  .cover h1 { font-size: 42px; margin-top: 48px; }
+  .figures, .facts { grid-template-columns: 1fr 1fr; } .examples, .toc-parts, .plan { grid-template-columns: 1fr; }
+  .priorities thead { display: none; } .priorities tr, .priorities th:first-child, .priorities td { display: block; width: auto; } .cell-label { display: inline; } .priorities th { border: 0; padding-bottom: 0; } .priorities td { border: 0; padding: 4px 0; } .priorities tr { padding: 8px 0; border-bottom: 1px solid var(--line); }
   .issue-body { grid-template-columns: 1fr; }
 }
 @media print {
   body { font-size: 10.5pt; line-height: 1.45; }
   main, .cover { max-width: none; padding: 0; } .skip, .end { display: none; }
   .cover { break-after: page; } .cover h1 { font-size: 46pt; margin-top: 56mm; }
-  h2 { font-size: 21pt; margin-top: 14mm; } h3 { font-size: 14pt; margin-top: 7mm; } #problems ~ .rule:first-of-type > h3 { margin-top: 6mm; } .rule > h3 { font-size: 16pt; margin-top: 9mm; } h4 { font-size: 10.5pt; margin-top: 4mm; } .facts { margin: 2.5mm 0 3mm; padding: 2mm 0; }
-  p { max-width: 88ch; } h2, h3, h4, h5, caption, .facts { break-after: avoid; } .new-page { break-before: page; margin-top: 0; } p, li { orphans: 3; widows: 3; }
-  .score, .figures, .notice, #about ~ ul { break-inside: avoid; } .score, .figures { margin: 5mm 0; }
-  .priorities li { padding: 2.2mm 0 2.2mm 12mm; } .priorities li::before { top: 1.6mm; font-size: 18pt; } #summary ~ h3 { margin-top: 6mm; }
+  main > section { margin-top: 14mm; } h2 { font-size: 21pt; margin-bottom: 4mm; } h3 { font-size: 14pt; margin-top: 7mm; } #problems ~ .rule:first-of-type > h3 { margin-top: 6mm; } .rule > h3 { font-size: 16pt; margin-top: 9mm; } h4 { font-size: 10.5pt; margin-top: 4mm; } .facts { margin: 2.5mm 0 3mm; padding: 2mm 0; }
+  p { max-width: 88ch; } .part, h2, h3, h4, h5, caption, .facts, .kind { break-after: avoid; } main > .new-page { break-before: page; margin-top: 0; } p, li { orphans: 3; widows: 3; }
+  .figures, .notice, .plan, #about ~ ul { break-inside: avoid; } .figures { margin: 4mm 0; }
+  #summary ~ h3 { margin-top: 6mm; }
   .issue { margin: 4mm 0; padding: 3.5mm; } .issue ul { padding-left: 16px; }
   .small, dt, .badge, .examples p, code, pre { font-size: 9pt; } .issue p, .issue ul, table { font-size: 9.5pt; }
-  .score-text p:first-child { font-size: 13pt; } .issue img { max-height: 62mm; }
+  .conclusion { font-size: 14pt; } .issue img { max-height: 62mm; }
 }
 `);
 }
@@ -234,11 +233,11 @@ function renderGroup(group: RuleGroup, input: ReportInput, t: ReportTexts): Safe
 <div><dt>${t.affectedPages}</dt><dd>${group.pageUrls.length} / ${scannedPages}</dd></div>
 ${group.criteria.length > 0 && html`<div><dt>${t.criterionLabel}</dt><dd>${group.criteria.map(({ id, level }) => `${id} (${t.level} ${level})`).join(", ")}</dd></div>`}
 </dl>
-<h4>${group.outcome === "review" ? t.explanationIfReal : t.explanation}</h4><p>${group.text.explanation}</p>
 <h4>${group.outcome === "review" ? t.solutionIfReal : t.solution}</h4><p>${group.text.fix}</p>
 ${group.example !== undefined && html`<div class="examples">
 <div><p>${t.before}</p><pre><code>${group.example.before}</code></pre></div>
 <div class="good"><p>${t.after}</p><pre><code>${group.example.after}</code></pre></div></div>`}
+<h4>${group.outcome === "review" ? t.explanationIfReal : t.explanation}</h4><p>${group.text.explanation}</p>
 ${group.helpUrl !== undefined && html`<p class="small">${link(group.helpUrl, t.moreInfo)}</p>`}
 <h4>${t.places(group.issues.length)}</h4>
 ${group.issues.slice(0, DETAILED_ISSUES).map((issue, index) => renderIssue(issue, index, input, t))}
@@ -248,34 +247,69 @@ ${omitted > 0 && html`<p class="small">${t.placesOmitted(omitted)}</p>`}
 </section>`;
 }
 
-function section(id: string, title: string, content: HtmlValue, newPage = false): SafeHtml {
-  return html`<section aria-labelledby="${id}"><h2 id="${id}"${newPage && html` class="new-page"`}>${title}</h2>${content}</section>`;
+interface Section {
+  id: string;
+  title: string;
+  content: HtmlValue;
+  newPage: boolean;
 }
 
-function renderSummary(input: ReportInput, t: ReportTexts): SafeHtml {
-  const { model } = input;
-  const { score, failures, scannedPages, unreliableRuns } = model;
+function renderSection({ id, title, content, newPage }: Section, part: string): SafeHtml {
+  return html`<section aria-labelledby="${id}"${newPage && html` class="new-page"`}><p class="part">${part}</p><h2 id="${id}">${title}</h2>${content}</section>`;
+}
+
+function countIssues(groups: RuleGroup[]): number {
+  return groups.reduce((sum, { issues }) => sum + issues.length, 0);
+}
+
+function renderConclusion({ model, manual }: ReportInput, t: ReportTexts): SafeHtml {
+  const { failures, reviews, scannedPages, unreliableRuns } = model;
   const unreliablePages = new Set(unreliableRuns.map(({ pageUrl }) => pageUrl)).size;
-  const figures: [number, string][] = [
-    [failures.length, t.figures.problems],
-    [model.reviews.reduce((sum, { issues }) => sum + issues.length, 0), t.figures.reviews],
-    [scannedPages, t.figures.pages],
-    [unreliablePages, t.figures.unreliable],
-  ];
-  return html`${score.value === null
-    ? html`<p class="notice">${t.noScore}</p>`
-    : html`<div class="score"><p class="score-value"><span>${t.scoreLabel}</span><strong>${score.value}</strong><span>${t.scoreOutOf}</span></p>
-<div class="score-text"><p>${t.scoreMeaning(score.value)}</p><p class="soft">${t.scoreCaveat} ${link("#score", t.scoreTitle)}.</p></div></div>`}
-<ul class="figures">${figures.map(([value, label]) => html`<li><strong>${value}</strong> ${label}</li>`)}</ul>
+  const countManual = (wanted: string): number => MANUAL_CHECK_ITEMS.filter(({ id }) =>
+    (manual.items.find((item) => item.id === id)?.status ?? "not-checked") === wanted).length;
+  const [reviewCount, manualProblems, manualOpen] = [countIssues(reviews), countManual("problem"), countManual("not-checked")];
+  return html`${scannedPages === 0
+    ? html`<p class="notice">${t.noConclusion}</p>`
+    : html`<p class="conclusion">${failures.length === 0 ? t.noProblems : t.conclusion(failures.length, countIssues(failures))}</p>`}
+${failures.length > 0 && html`<ul class="figures">${countByImpact(failures).map(({ impact, count }) =>
+    html`<li><strong>${count}</strong> ${impactBadge(impact, t)}</li>`)}</ul>`}
+<ul>${scannedPages > 0 && html`<li>${t.pagesScanned(scannedPages)}</li>`}
+${reviewCount > 0 && html`<li>${t.alsoReviews(reviewCount)} ${link("#reviews", t.reviews)}.</li>`}
+${manualProblems > 0 && html`<li><strong>${t.manualProblems(manualProblems)}</strong> ${link("#manual", t.manual)}.</li>`}
+${manualOpen > 0 && html`<li>${t.manualOpen(manualOpen)} ${link("#manual", t.manual)}.</li>`}</ul>
 ${unreliableRuns.length > 0 && html`<p class="notice">${t.unreliableNotice(unreliablePages)} ${link("#unreliable", t.unreliableTitle)}.</p>`}
-<h3>${t.priorities}</h3>
-${failures.length === 0
-    ? score.value !== null && html`<p>${t.noProblems}</p>`
-    : html`<p>${t.prioritiesIntro}</p><ol class="priorities" role="list">${failures.slice(0, TOP_PRIORITIES).map((group) =>
-      html`<li>${impactBadge(group.impact, t)} <strong>${link(`#${groupId(group)}`, group.text.title)}</strong> <span class="soft">${t.onPages(group.pageUrls.length, scannedPages)}</span><p>${group.text.explanation}</p></li>`)}</ol>`}
-<h3>${t.eaaTitle}</h3>
+<p class="soft">${t.caveat} ${link("#disclaimer", t.disclaimerTitle)}.</p>`;
+}
+
+/** For readers who decide: no code, and links to the details for developers. */
+function renderSummary(input: ReportInput, t: ReportTexts): SafeHtml {
+  const { failures, scannedPages } = input.model;
+  const top = failures.slice(0, TOP_PRIORITIES);
+  const plan = planRepairs(failures);
+  return html`${renderConclusion(input, t)}
+${failures.length > 0 && html`<h3 id="priorities">${t.priorities}</h3><p>${t.prioritiesIntro(top.length, failures.length)}</p>
+<table class="priorities"><thead><tr>${t.priorityColumns.map((name) => html`<th scope="col">${name}</th>`)}</tr></thead><tbody>${top.map((group) =>
+    html`<tr><th scope="row">${link(`#${groupId(group)}`, group.text.title)}<br><span class="question soft small">${t.onPages(group.pageUrls.length, scannedPages)}</span></th><td>${group.text.explanation}</td><td><span class="cell-label">${t.priorityColumns[2]}: </span>${impactBadge(group.impact, t)}</td><td><span class="cell-label">${t.priorityColumns[3]}: </span>${t.effort[group.effort ?? "unknown"]}</td></tr>`)}</tbody></table>
+<h3 id="plan">${t.plan}</h3><div class="plan">${PHASES.map((phase) => html`<div><h4>${t.phases[phase].title}</h4><p class="soft small">${t.phases[phase].explanation}</p>${plan[phase].length === 0
+    ? html`<p>${t.nothingHere}</p>`
+    : html`<ul>${plan[phase].map((group) => html`<li>${link(`#${groupId(group)}`, group.text.title)}</li>`)}</ul>`}</div>`)}</div>`}
+<h3 id="eaa">${t.eaaTitle}</h3>
 ${t.eaa.map((paragraph) => html`<p>${paragraph}</p>`)}
-<p class="soft small">${t.eaaChecked}</p><ul class="small">${t.sources.map(({ label, url }) => html`<li>${link(url, label)}</li>`)}</ul>`;
+<p class="soft small">${t.eaaChecked} ${t.sources.map(({ label, url }, index) => html`${index > 0 && "; "}${link(url, label)}`)}.</p>`;
+}
+
+function renderOverview({ model }: ReportInput, t: ReportTexts): SafeHtml {
+  const kinds: [title: string, groups: RuleGroup[]][] = [
+    [t.problems, model.failures], [t.reviews, model.reviews], [t.bestPractices, model.bestPractices], [t.preview, model.wcag22],
+  ];
+  const filled = kinds.filter(([, groups]) => groups.length > 0);
+  if (filled.length === 0) {
+    return html`<p>${model.scannedPages === 0 ? t.noConclusion : t.noFindings}</p>`;
+  }
+  return html`<p>${t.overviewIntro}</p>
+<table class="overview"><thead><tr>${t.overviewColumns.map((name) => html`<th scope="col">${name}</th>`)}</tr></thead>${filled.map(([title, groups]) =>
+    html`<tbody><tr class="kind"><th scope="rowgroup" colspan="4">${title}</th></tr>${groups.map((group) =>
+      html`<tr><th scope="row">${link(`#${groupId(group)}`, group.text.title)}<br><span class="soft small"><code>${group.ruleId}</code>${group.criteria.length > 0 && ` · WCAG ${group.criteria.map(({ id }) => id).join(", ")}`}</span></th><td>${impactBadge(group.impact, t)}</td><td>${t.effort[group.effort ?? "unknown"]}</td><td>${group.issues.length} <span class="soft">(${t.opensPage(group.pageUrls.length)})</span></td></tr>`)}</tbody>`)}</table>`;
 }
 
 export function hasManualResults(manual: ManualCheck): boolean {
@@ -336,18 +370,10 @@ ${unreliableRuns.length === 0
 }
 
 function renderAbout(input: ReportInput, t: ReportTexts): SafeHtml {
-  const { score, scan, language } = input.model;
-  const number = (value: number): string => value.toLocaleString(language === "nl" ? "nl-NL" : "en-GB");
+  const { scan } = input.model;
   const { axeVersion, browserVersion, version } = scan.tool;
-  return html`<h3>${t.disclaimerTitle}</h3><p>${t.disclaimer}</p>
+  return html`<h3 id="disclaimer">${t.disclaimerTitle}</h3><p>${t.disclaimer}</p>
 <h3>${t.limitsTitle}</h3><ul>${t.limits.map((line) => html`<li>${line}</li>`)}</ul>
-<h3 id="score">${t.scoreTitle}</h3>
-${t.scoreExplanation.map((paragraph) => html`<p>${paragraph}</p>`)}
-${score.deductions.length === 0
-    ? html`<p>${t.noDeductions}</p>`
-    : html`<table><thead><tr>${t.scoreColumns.map((name, index) => html`<th scope="col"${index === 3 && html` class="number"`}>${name}</th>`)}</tr></thead><tbody>
-${score.deductions.map(({ group, widespread, points }) => html`<tr><th scope="row">${group.text.title}</th><td>${t.impact[impactKey(group.impact)]}</td><td>${widespread ? t.yes : t.no}</td><td class="number">${number(points)}</td></tr>`)}
-<tr><th scope="row" colspan="3"><strong>${t.scoreResult}</strong></th><td class="number"><strong>${score.value ?? "–"}</strong></td></tr></tbody></table>`}
 <h3>${t.methodTitle}</h3><ul>${t.method.map((line) => html`<li>${line}</li>`)}</ul>
 <p class="small soft">${t.tools}: axe-core ${axeVersion}, Chromium ${browserVersion}, ${scan.tool.name} ${version}. ${link(WCAG_SOURCE.url, WCAG_SOURCE.label)}.</p>`;
 }
@@ -363,15 +389,25 @@ export function renderReportHtml(input: ReportInput): string {
   const t = REPORT_TEXTS[model.language];
   const groups = (list: RuleGroup[], intro: string, none: string): HtmlValue =>
     list.length === 0 ? html`<p>${none}</p>` : [html`<p>${intro}</p>`, list.map((group) => renderGroup(group, input, t))];
-  const sections: [id: string, title: string, content: HtmlValue, newPage: boolean][] = [
-    ["summary", t.summary, renderSummary(input, t), true],
-    ["problems", t.problems, groups(model.failures, t.problemsIntro, model.score.value === null ? t.noScore : t.noProblems), true],
-    ["reviews", t.reviews, groups(model.reviews, t.reviewsIntro, t.noReviews), true],
-    ["manual", t.manual, renderManual(input, t), true],
-    ["best-practices", t.bestPractices, groups(model.bestPractices, t.bestPracticesIntro, t.noBestPractices), true],
-    ["preview", t.preview, groups(model.wcag22, t.previewIntro, t.noPreview), false],
-    ["pages", t.pages, renderPages(input, t), true],
-    ["about", t.about, renderAbout(input, t), true],
+  const subjects: [id: string, title: string][] = [
+    ...(model.failures.length === 0 ? [] : [["priorities", t.priorities], ["plan", t.plan]] satisfies [string, string][]),
+    ["eaa", t.eaaTitle],
+  ];
+  const parts: { title: string; sections: Section[]; subjects?: [id: string, title: string][] }[] = [
+    { title: t.partBusiness, sections: [{ id: "summary", title: t.summary, content: renderSummary(input, t), newPage: true }], subjects },
+    {
+      title: t.partDevelopers,
+      sections: [
+        { id: "overview", title: t.overview, content: renderOverview(input, t), newPage: true },
+        { id: "problems", title: t.problems, content: groups(model.failures, t.problemsIntro, model.scannedPages === 0 ? t.noConclusion : t.noProblems), newPage: true },
+        { id: "reviews", title: t.reviews, content: groups(model.reviews, t.reviewsIntro, t.noReviews), newPage: true },
+        { id: "manual", title: t.manual, content: renderManual(input, t), newPage: true },
+        { id: "best-practices", title: t.bestPractices, content: groups(model.bestPractices, t.bestPracticesIntro, t.noBestPractices), newPage: true },
+        { id: "preview", title: t.preview, content: groups(model.wcag22, t.previewIntro, t.noPreview), newPage: false },
+        { id: "pages", title: t.pages, content: renderPages(input, t), newPage: true },
+        { id: "about", title: t.about, content: renderAbout(input, t), newPage: true },
+      ],
+    },
   ];
   const company = branding.companyName;
   return html`<!doctype html>
@@ -397,10 +433,10 @@ export function renderReportHtml(input: ReportInput): string {
 <div><dt>${t.scanDate}</dt><dd>${formatDate(model.scan.startedAt, model.language)}</dd></div>
 ${company !== undefined && html`<div><dt>${t.madeBy}</dt><dd>${company}</dd></div>`}</dl>
 </div>
-<nav class="toc" aria-labelledby="toc"><h2 id="toc">${t.contents}</h2><ol>${sections.map(([id, title]) => html`<li>${link(`#${id}`, title)}</li>`)}</ol></nav>
+<nav class="toc" aria-labelledby="toc"><h2 id="toc">${t.contents}</h2><div class="toc-parts">${parts.map(({ title, sections, subjects: extra = [] }) => html`<div><h3>${title}</h3><ul>${[...sections.map((section) => [section.id, section.title]), ...extra].map(([id, label]) => html`<li>${link(`#${id}`, label)}</li>`)}</ul></div>`)}</div></nav>
 </div>
 <main id="content" tabindex="-1">
-${sections.map(([id, title, content, newPage]) => section(id, title, content, newPage))}
+${parts.map(({ title, sections }) => sections.map((section) => renderSection(section, title)))}
 <div class="end"></div>
 </main>
 </body>

@@ -17,17 +17,8 @@ export interface RuleGroup {
   pageUrls: string[];
 }
 
-export interface Deduction {
-  group: RuleGroup;
-  widespread: boolean;
-  points: number;
-}
-
-export interface Score {
-  /** 0 to 100, or null when no page was scanned reliably. */
-  value: number | null;
-  deductions: Deduction[];
-}
+/** When to repair a kind of problem. */
+export type Phase = "now" | "next" | "later";
 
 export interface UnreliableRun {
   pageUrl: string;
@@ -37,8 +28,7 @@ export interface UnreliableRun {
 export interface ReportModel {
   scan: SiteScan;
   language: Language;
-  score: Score;
-  /** Established WCAG 2.1 failures; the only findings that affect the score. */
+  /** Established WCAG 2.1 failures; the only findings in the counts of the conclusion. */
   failures: RuleGroup[];
   reviews: RuleGroup[];
   bestPractices: RuleGroup[];
@@ -51,10 +41,6 @@ export interface ReportModel {
 
 export const IMPACTS: Impact[] = ["critical", "serious", "moderate", "minor"];
 const EFFORTS: Effort[] = ["small", "medium", "large"];
-
-/** Points per kind of problem, however many elements have it. */
-export const IMPACT_POINTS: Record<Impact, number> = { critical: 10, serious: 7, moderate: 4, minor: 2 };
-export const WIDESPREAD_FACTOR = 1.5;
 
 const FALLBACK: Record<Language, (help: string) => RuleText> = {
   nl: (help) => ({
@@ -126,20 +112,19 @@ function groupIssues(issues: Issue[], findings: ReadonlyMap<string, Finding>, la
   }).sort(byPriority);
 }
 
-/**
- * Starts at 100 and subtracts points per kind of problem, not per element: a
- * shop with a thousand products would otherwise always end at zero. A problem
- * on more than half of the scanned pages counts one and a half times.
- */
-export function calculateScore(failures: RuleGroup[], scannedPages: number): Score {
-  const deductions = failures.map((group): Deduction => {
-    const widespread = group.pageUrls.length > 1 && group.pageUrls.length > scannedPages / 2;
-    const points = group.impact === null ? IMPACT_POINTS.minor : IMPACT_POINTS[group.impact];
-    return { group, widespread, points: widespread ? points * WIDESPREAD_FACTOR : points };
-  });
-  const total = deductions.reduce((sum, { points }) => sum + points, 0);
-  // Rounded down, so a site with failures never gets the full score.
-  return { value: scannedPages === 0 ? null : Math.max(0, Math.floor(100 - total)), deductions };
+/** Kinds of problems per impact. An unknown impact is only listed if it occurs. */
+export function countByImpact(failures: RuleGroup[]): { impact: Impact | null; count: number }[] {
+  return [...IMPACTS, null]
+    .map((impact) => ({ impact, count: failures.filter((group) => group.impact === impact).length }))
+    .filter(({ impact, count }) => impact !== null || count > 0);
+}
+
+/** Critical problems come first, together with serious ones that take little work. */
+export function planRepairs(failures: RuleGroup[]): Record<Phase, RuleGroup[]> {
+  const phaseOf = ({ impact, effort }: RuleGroup): Phase =>
+    impact === "critical" || (impact === "serious" && effort === "small") ? "now" : impact === "serious" ? "next" : "later";
+  const select = (phase: Phase): RuleGroup[] => failures.filter((group) => phaseOf(group) === phase);
+  return { now: select("now"), next: select("next"), later: select("later") };
 }
 
 export function buildReportModel(scan: SiteScan, language: Language): ReportModel {
@@ -166,7 +151,6 @@ export function buildReportModel(scan: SiteScan, language: Language): ReportMode
   return {
     scan,
     language,
-    score: calculateScore(failures, scannedPages),
     failures,
     reviews,
     bestPractices,

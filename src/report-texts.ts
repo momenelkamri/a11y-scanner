@@ -1,5 +1,5 @@
 import type { ManualStatus } from "./manual-check.js";
-import { IMPACT_POINTS, WIDESPREAD_FACTOR, type ContrastObstacle } from "./report-model.js";
+import type { ContrastObstacle, Phase } from "./report-model.js";
 import type { Effort, Language } from "./rule-texts.js";
 import type { Impact, UnreliableReason } from "./scan-model.js";
 
@@ -26,21 +26,32 @@ export interface ReportTexts {
   page: string;
   opensPage: (count: number) => string;
   summary: string;
-  scoreLabel: string;
-  scoreOutOf: string;
-  noScore: string;
-  scoreMeaning: (score: number) => string;
-  scoreCaveat: string;
-  figures: { problems: string; reviews: string; pages: string; unreliable: string };
+  partBusiness: string;
+  partDevelopers: string;
+  conclusion: (kinds: number, places: number) => string;
+  noConclusion: string;
+  caveat: string;
+  alsoReviews: (count: number) => string;
+  manualProblems: (count: number) => string;
+  manualOpen: (count: number) => string;
+  pagesScanned: (count: number) => string;
   unreliableNotice: (pages: number) => string;
   priorities: string;
-  prioritiesIntro: string;
+  prioritiesIntro: (shown: number, total: number) => string;
+  priorityColumns: [string, string, string, string];
+  plan: string;
+  phases: Record<Phase, { title: string; explanation: string }>;
+  nothingHere: string;
   noProblems: string;
   onPages: (count: number, total: number) => string;
   eaaTitle: string;
   eaa: string[];
   eaaChecked: string;
   sources: Source[];
+  overview: string;
+  overviewIntro: string;
+  overviewColumns: [string, string, string, string];
+  noFindings: string;
   problems: string;
   problemsIntro: string;
   reviews: string;
@@ -70,13 +81,6 @@ export interface ReportTexts {
   reasons: Record<UnreliableReason, string>;
   cookiesNotAccepted: (pages: number) => string;
   about: string;
-  scoreTitle: string;
-  scoreExplanation: string[];
-  scoreColumns: [string, string, string, string];
-  scoreResult: string;
-  noDeductions: string;
-  yes: string;
-  no: string;
   methodTitle: string;
   method: string[];
   tools: string;
@@ -115,8 +119,6 @@ export interface ReportTexts {
   viewport: { desktop: string; mobile: string };
 }
 
-const points = `${IMPACT_POINTS.critical}, ${IMPACT_POINTS.serious}, ${IMPACT_POINTS.moderate}`;
-
 export const REPORT_TEXTS: Record<Language, ReportTexts> = {
   nl: {
     documentTitle: "EAA quick scan",
@@ -129,26 +131,28 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     page: "Pagina",
     opensPage: (count) => count === 1 ? "1 pagina" : `${count} pagina's`,
     summary: "Samenvatting",
-    scoreLabel: "Indicatiescore",
-    scoreOutOf: "van 100",
-    noScore: "Geen score: er is geen pagina betrouwbaar gescand.",
-    scoreMeaning: (score) => score === 100
-      ? "De scan vond geen fouten die een computer kan vaststellen."
-      : score >= 85
-        ? "De scan vond enkele fouten die een computer kan vaststellen."
-        : score >= 50
-          ? "De scan vond meerdere soorten fouten. Een deel van de bezoekers loopt waarschijnlijk vast."
-          : "De scan vond veel soorten fouten. Bezoekers met een beperking lopen waarschijnlijk vast.",
-    scoreCaveat: "De score telt alleen problemen die automatisch zijn vast te stellen. Het is geen percentage en zegt niet dat de website aan de regels voldoet, ook niet bij 100.",
-    figures: {
-      problems: "soorten problemen",
-      reviews: "twijfelgevallen",
-      pages: "pagina's gescand",
-      unreliable: "pagina's niet betrouwbaar",
-    },
+    partBusiness: "Deel 1: voor uw organisatie",
+    partDevelopers: "Deel 2: voor developers",
+    conclusion: (kinds, places) => `De scan vond ${kinds === 1 ? "1 soort probleem" : `${kinds} soorten problemen`} op ${places === 1 ? "1 onderdeel" : `${places} onderdelen`} van de website. Bezoekers met een beperking kunnen daardoor vastlopen.`,
+    noConclusion: "Geen conclusie: er is geen pagina betrouwbaar gescand.",
+    caveat: "Dit is een automatische quick scan. De uitkomst zegt niet dat de website aan de wet voldoet, ook niet als er geen fouten zijn gevonden.",
+    alsoReviews: (count) => count === 1 ? "1 twijfelgeval moet nog door een mens worden beoordeeld." : `${count} twijfelgevallen moeten nog door een mens worden beoordeeld.`,
+    manualProblems: (count) => `De handmatige controle vond problemen bij ${count === 1 ? "1 onderdeel" : `${count} onderdelen`}.`,
+    manualOpen: (count) => `Van de handmatige controle ${count === 1 ? "staat nog 1 onderdeel" : `staan nog ${count} onderdelen`} open.`,
+    pagesScanned: (count) => count === 1 ? "1 pagina is gescand." : `${count} pagina's zijn gescand.`,
     unreliableNotice: (pages) => `${pages === 1 ? "1 pagina kon" : `${pages} pagina's konden`} niet of niet volledig worden gescand. Daar kunnen problemen zijn die niet in dit rapport staan.`,
     priorities: "Dit pakt u als eerste aan",
-    prioritiesIntro: "Deze problemen hinderen bezoekers het meest. Problemen op veel pagina's staan hoger.",
+    prioritiesIntro: (shown, total) => shown < total
+      ? `Dit zijn de ${shown} belangrijkste van de ${total} soorten problemen. De ernstigste staan bovenaan.`
+      : "De ernstigste problemen staan bovenaan.",
+    priorityColumns: ["Probleem", "Wat merkt een bezoeker?", "Ernst", "Moeite"],
+    plan: "Aanbevolen volgorde",
+    phases: {
+      now: { title: "Nu", explanation: "Kritieke problemen, en ernstige problemen die weinig werk kosten." },
+      next: { title: "Daarna", explanation: "De andere ernstige problemen." },
+      later: { title: "Later", explanation: "Alle overige problemen." },
+    },
+    nothingHere: "Geen problemen in deze stap.",
     noProblems: "De scan vond geen WCAG 2.1-fouten die automatisch zijn vast te stellen. De twijfelgevallen en de handmatige controle blijven belangrijk.",
     onPages: (count, total) => `op ${count} van ${total} pagina's`,
     eaaTitle: "Wat de EAA voor u kan betekenen",
@@ -163,16 +167,20 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
       { label: "ACM over toegankelijkheid van e-handelsdiensten", url: ACM_URL },
       { label: "Richtlijn (EU) 2019/882, artikel 3 en 4", url: DIRECTIVE_URL },
     ],
+    overview: "Overzicht van alle punten",
+    overviewIntro: "Elke regel is een soort probleem. De link gaat naar de oplossing en de plekken in de code.",
+    overviewColumns: ["Punt", "Ernst", "Moeite", "Plekken"],
+    noFindings: "De scan heeft geen punten gevonden.",
     problems: "Gevonden problemen",
     problemsIntro: "Dit zijn fouten tegen WCAG 2.1 niveau A of AA die de scan automatisch heeft vastgesteld. Hetzelfde probleem op hetzelfde onderdeel telt één keer, ook als het op meerdere pagina's staat.",
     reviews: "Twijfelgevallen",
-    reviewsIntro: "De scan kon hier niet vaststellen of het echt een fout is. Een mens moet dit beoordelen. Deze punten tellen niet mee in de score.",
+    reviewsIntro: "De scan kon hier niet vaststellen of het echt een fout is. Een mens moet dit beoordelen. Deze punten staan niet in de aantallen van de samenvatting.",
     noReviews: "Er zijn geen twijfelgevallen gevonden.",
     bestPractices: "Aanbevelingen",
-    bestPracticesIntro: "Deze punten maken de website prettiger in gebruik, maar zijn geen WCAG-fouten. Ze tellen niet mee in de score.",
+    bestPracticesIntro: "Deze punten maken de website prettiger in gebruik, maar zijn geen WCAG-fouten. Ze staan niet in de aantallen van de samenvatting.",
     noBestPractices: "Er zijn geen extra aanbevelingen.",
     preview: "Vooruitblik op WCAG 2.2",
-    previewIntro: "WCAG 2.2 voegt nieuwe eisen toe. De scan controleert daarvan alleen de grootte van knoppen en links. Deze punten tellen niet mee in de score.",
+    previewIntro: "WCAG 2.2 voegt nieuwe eisen toe. De scan controleert daarvan alleen de grootte van knoppen en links. Deze punten staan niet in de aantallen van de samenvatting.",
     noPreview: "De scan vond hiervoor geen punten.",
     manual: "Handmatige controle",
     manualIntro: "Een computer kan niet alles beoordelen. Deze onderdelen vragen om controle door een mens.",
@@ -205,16 +213,6 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     },
     cookiesNotAccepted: (pages) => `Op ${pages === 1 ? "1 pagina" : `${pages} pagina's`} bleef een cookiemelding in beeld. Die kan een deel van de pagina hebben bedekt.`,
     about: "Over deze scan",
-    scoreTitle: "Zo is de score berekend",
-    scoreExplanation: [
-      `De score begint op 100. Voor elke soort probleem gaan er punten af: ${points} of ${IMPACT_POINTS.minor} punten bij een kritieke, hoge, middelgrote of lage impact.`,
-      `Komt een probleem op meer dan de helft van de gescande pagina's voor, dan telt het ${String(WIDESPREAD_FACTOR).replace(".", ",")} keer zo zwaar. Het aantal plekken op een pagina telt niet mee. De uitkomst wordt naar beneden afgerond en is nooit lager dan 0.`,
-    ],
-    scoreColumns: ["Probleem", "Impact", "Op meer dan de helft van de pagina's", "Punten eraf"],
-    scoreResult: "Score",
-    noDeductions: "Er gingen geen punten af.",
-    yes: "Ja",
-    no: "Nee",
     methodTitle: "Zo is er gescand",
     method: [
       "Elke pagina is geopend in een echte browser en gecontroleerd met axe-core, een veelgebruikt programma voor toegankelijkheidstests. Waar dat was ingesteld, zijn ook menu's en vensters geopend.",
@@ -230,15 +228,15 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     ],
     disclaimerTitle: "Disclaimer",
     disclaimer: "Dit is een quick scan. Het is geen volledige WCAG-audit, geen certificering en geen juridisch advies. Aan dit rapport kunt u niet ontlenen dat uw website aan de wet voldoet. Het rapport beschrijft de website op het moment van de scan.",
-    impactLabel: "Impact",
-    impact: { critical: "Kritiek", serious: "Hoog", moderate: "Middel", minor: "Laag", unknown: "Nog te bepalen" },
+    impactLabel: "Ernst",
+    impact: { critical: "Kritiek", serious: "Ernstig", moderate: "Matig", minor: "Licht", unknown: "Nog te bepalen" },
     effortLabel: "Geschatte moeite",
     effort: { small: "Klein", medium: "Middel", large: "Groot", unknown: "Nog te bepalen" },
     criterionLabel: "WCAG-criterium",
     level: "niveau",
     affectedPages: "Getroffen pagina's",
-    explanation: "Wat merkt een bezoeker?",
-    explanationIfReal: "Wat merkt een bezoeker als dit klopt?",
+    explanation: "Gevolg voor bezoekers",
+    explanationIfReal: "Gevolg voor bezoekers als het een fout is",
     solution: "Oplossing",
     solutionIfReal: "Oplossing als het een fout is",
     before: "Voorbeeld van fout",
@@ -276,26 +274,28 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     page: "Page",
     opensPage: (count) => count === 1 ? "1 page" : `${count} pages`,
     summary: "Summary",
-    scoreLabel: "Indicative score",
-    scoreOutOf: "out of 100",
-    noScore: "No score: no page was scanned reliably.",
-    scoreMeaning: (score) => score === 100
-      ? "The scan found no failures that a computer can establish."
-      : score >= 85
-        ? "The scan found a few failures that a computer can establish."
-        : score >= 50
-          ? "The scan found several kinds of failures. Some visitors probably get stuck."
-          : "The scan found many kinds of failures. Visitors with a disability probably get stuck.",
-    scoreCaveat: "The score only counts problems that can be established automatically. It is not a percentage and does not mean that the website meets the rules, not even at 100.",
-    figures: {
-      problems: "kinds of problems",
-      reviews: "undecided results",
-      pages: "pages scanned",
-      unreliable: "pages not reliable",
-    },
+    partBusiness: "Part 1: for your organisation",
+    partDevelopers: "Part 2: for developers",
+    conclusion: (kinds, places) => `The scan found ${kinds === 1 ? "1 kind of problem" : `${kinds} kinds of problems`} on ${places === 1 ? "1 element" : `${places} elements`} of the website. These can stop visitors with a disability.`,
+    noConclusion: "No conclusion: no page was scanned reliably.",
+    caveat: "This is an automated quick scan. The result does not mean that the website complies with the law, not even if no failures were found.",
+    alsoReviews: (count) => count === 1 ? "1 undecided result still has to be assessed by a person." : `${count} undecided results still have to be assessed by a person.`,
+    manualProblems: (count) => `The manual check found problems in ${count === 1 ? "1 part" : `${count} parts`}.`,
+    manualOpen: (count) => `${count === 1 ? "1 part" : `${count} parts`} of the manual check still ${count === 1 ? "has" : "have"} to be done.`,
+    pagesScanned: (count) => count === 1 ? "1 page was scanned." : `${count} pages were scanned.`,
     unreliableNotice: (pages) => `${pages === 1 ? "1 page" : `${pages} pages`} could not be scanned, or only in part. There may be problems there that are not in this report.`,
     priorities: "What to fix first",
-    prioritiesIntro: "These problems hinder visitors the most. Problems on many pages are ranked higher.",
+    prioritiesIntro: (shown, total) => shown < total
+      ? `These are the ${shown} most important of the ${total} kinds of problems. The most severe come first.`
+      : "The most severe problems come first.",
+    priorityColumns: ["Problem", "What does a visitor notice?", "Severity", "Effort"],
+    plan: "Recommended order",
+    phases: {
+      now: { title: "Now", explanation: "Critical problems, and serious problems that take little work." },
+      next: { title: "Next", explanation: "The other serious problems." },
+      later: { title: "Later", explanation: "All remaining problems." },
+    },
+    nothingHere: "No problems in this step.",
     noProblems: "The scan found no WCAG 2.1 failures that can be established automatically. The undecided results and the manual check remain important.",
     onPages: (count, total) => `on ${count} of ${total} pages`,
     eaaTitle: "What the EAA may mean for you",
@@ -310,16 +310,20 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
       { label: "ACM on the accessibility of e-commerce services (Dutch)", url: ACM_URL },
       { label: "Directive (EU) 2019/882, articles 3 and 4", url: DIRECTIVE_URL },
     ],
+    overview: "Overview of all findings",
+    overviewIntro: "Each row is one kind of problem. The link leads to the solution and the places in the code.",
+    overviewColumns: ["Finding", "Severity", "Effort", "Places"],
+    noFindings: "The scan has no findings.",
     problems: "Problems found",
     problemsIntro: "These are failures of WCAG 2.1 level A or AA that the scan established automatically. The same problem on the same element counts once, even if it appears on several pages.",
     reviews: "Undecided results",
-    reviewsIntro: "The scan could not establish whether these are real failures. A person has to assess them. They do not affect the score.",
+    reviewsIntro: "The scan could not establish whether these are real failures. A person has to assess them. They are not in the counts of the summary.",
     noReviews: "There are no undecided results.",
     bestPractices: "Recommendations",
-    bestPracticesIntro: "These points make the website easier to use, but are not WCAG failures. They do not affect the score.",
+    bestPracticesIntro: "These points make the website easier to use, but are not WCAG failures. They are not in the counts of the summary.",
     noBestPractices: "There are no further recommendations.",
     preview: "Looking ahead to WCAG 2.2",
-    previewIntro: "WCAG 2.2 adds new requirements. Of those, the scan only checks the size of buttons and links. These points do not affect the score.",
+    previewIntro: "WCAG 2.2 adds new requirements. Of those, the scan only checks the size of buttons and links. These points are not in the counts of the summary.",
     noPreview: "The scan found nothing here.",
     manual: "Manual check",
     manualIntro: "A computer cannot judge everything. These parts need to be checked by a person.",
@@ -352,16 +356,6 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     },
     cookiesNotAccepted: (pages) => `A cookie notice stayed visible on ${pages === 1 ? "1 page" : `${pages} pages`}. It may have covered part of the page.`,
     about: "About this scan",
-    scoreTitle: "How the score is calculated",
-    scoreExplanation: [
-      `The score starts at 100. Points are deducted for each kind of problem: ${points} or ${IMPACT_POINTS.minor} points for critical, high, medium or low impact.`,
-      `A problem on more than half of the scanned pages counts ${WIDESPREAD_FACTOR} times as much. The number of places on a page does not matter. The result is rounded down and never below 0.`,
-    ],
-    scoreColumns: ["Problem", "Impact", "On more than half of the pages", "Points deducted"],
-    scoreResult: "Score",
-    noDeductions: "No points were deducted.",
-    yes: "Yes",
-    no: "No",
     methodTitle: "How the scan works",
     method: [
       "Every page was opened in a real browser and checked with axe-core, a widely used program for accessibility tests. Where configured, menus and windows were opened too.",
@@ -377,15 +371,15 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     ],
     disclaimerTitle: "Disclaimer",
     disclaimer: "This is a quick scan. It is not a full WCAG audit, not a certification and not legal advice. This report does not show that your website complies with the law. It describes the website at the time of the scan.",
-    impactLabel: "Impact",
-    impact: { critical: "Critical", serious: "High", moderate: "Medium", minor: "Low", unknown: "To be determined" },
+    impactLabel: "Severity",
+    impact: { critical: "Critical", serious: "Serious", moderate: "Moderate", minor: "Minor", unknown: "To be determined" },
     effortLabel: "Estimated effort",
     effort: { small: "Small", medium: "Medium", large: "Large", unknown: "To be determined" },
     criterionLabel: "WCAG criterion",
     level: "level",
     affectedPages: "Affected pages",
-    explanation: "What does a visitor notice?",
-    explanationIfReal: "What does a visitor notice if this is real?",
+    explanation: "Effect on visitors",
+    explanationIfReal: "Effect on visitors if it is a failure",
     solution: "Solution",
     solutionIfReal: "Solution if it is a failure",
     before: "Incorrect example",

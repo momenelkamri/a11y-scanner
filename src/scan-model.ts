@@ -26,8 +26,8 @@ export const wcagCriterionSchema = z.strictObject({
 export const impactSchema = z.enum(["critical", "serious", "moderate", "minor"]);
 
 /**
- * `norm` says which rule set the finding belongs to; only "wcag21" can count
- * towards the score. `outcome` separates established failures from results
+ * `norm` says which rule set the finding belongs to; only "wcag21" counts
+ * as a failure in the conclusion. `outcome` separates established failures from results
  * axe could not decide, which a person has to check.
  */
 export const normSchema = z.enum(["wcag21", "wcag22", "best-practice"]);

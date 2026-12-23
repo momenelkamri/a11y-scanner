@@ -46,8 +46,10 @@ item has a `status` (`not-checked`, `ok`, `problem` or `not-applicable`) and
 `notes`, which are required for a problem. `--manual <file>` reads another file.
 
 Explanations and code examples are fixed texts per rule in `src/rule-texts.ts`.
-A rule without one gets a general text, and the command names it. The score is
-calculated in `src/report-model.ts` and explained in the report. The legal text
+A rule without one gets a general text, and the command names it. The report
+has a part for the organisation (conclusion, counts per severity, priorities)
+and a part for developers (overview, solutions, code). It gives no score, as
+that could be read as proof of compliance. The legal text
 in `src/report-texts.ts` carries the date on which it was checked: compare it
 with its sources again, and update that date, when the law or standard changes.
 

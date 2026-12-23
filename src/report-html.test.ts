@@ -56,7 +56,7 @@ test("escapes text from the scanned site, the checklist and the configuration", 
 
 test("keeps doubts, recommendations and unreliable pages apart from failures", () => {
   const report = renderReportHtml(input(fullScan()));
-  const part = (id: string): string => report.split(`<section aria-labelledby="${id}">`)[1].split("<section aria-labelledby=")[0];
+  const part = (id: string): string => report.split(`<section aria-labelledby="${id}"`)[1].split("<section aria-labelledby=")[0];
   assert.match(part("problems"), /Invoervelden zonder label/);
   assert.doesNotMatch(part("problems"), /te weinig contrast|Koppen slaan|Kleine of dicht/);
   assert.match(part("reviews"), /Mogelijk: tekst met te weinig contrast[\s\S]*Handmatig verifiëren/);
@@ -71,12 +71,25 @@ test("keeps doubts, recommendations and unreliable pages apart from failures", (
   assert.match(part("about"), /geen volledige WCAG-audit, geen certificering en geen juridisch advies/);
 });
 
+test("separates the part for the organisation from the part for developers", () => {
+  const manual = parseManualCheck(JSON.stringify({ items: [{ id: "keyboard", status: "problem", notes: "Menu" }] }), "test");
+  const report = renderReportHtml(input(fullScan(), "nl", { manual }));
+  const [business, developers] = report.split('<section aria-labelledby="overview"');
+  assert.match(business, /De scan vond 3 soorten problemen op 42 onderdelen/);
+  assert.match(business, /handmatige controle vond problemen bij 1 onderdeel/);
+  assert.match(business, /Aanbevolen volgorde/);
+  assert.doesNotMatch(business.split("</style>")[1], /<code|<pre|score/i);
+  for (const ruleId of ["image-alt", "label", "onbekend", "color-contrast", "heading-order", "target-size"]) {
+    assert.ok(developers.split("<section aria-labelledby=")[0].includes(`<code>${ruleId}</code>`), ruleId);
+  }
+});
+
 test("does not present a scan without failures as proof of accessibility", () => {
   const report = renderReportHtml(input(siteScan({ "/": [okRun([])] })));
-  assert.match(report, /ook niet bij 100/);
+  assert.match(report, /vond geen WCAG[\s\S]*zegt niet dat de website aan de wet voldoet/);
   const failed = renderReportHtml(input(siteScan({ "/": [unreliableRun()] })));
-  assert.match(failed, /Geen score/);
-  assert.doesNotMatch(failed, /<strong>100<\/strong>|vond geen WCAG/);
+  assert.match(failed, /Geen conclusie/);
+  assert.doesNotMatch(failed, /vond geen WCAG/);
 });
 
 test("makes every brand colour readable", () => {
