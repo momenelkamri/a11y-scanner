@@ -3,3 +3,4 @@ reports/
 dist/
 *.log
 .env
+/config.json

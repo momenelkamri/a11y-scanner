@@ -14,8 +14,21 @@ This project intentionally pins Playwright and Playwright Core to 1.62.1 because
 ## Quick scan (in development)
 
 ```bash
-npm run scan -- https://example.com --config config.json --out reports/client
+npm run scan -- https://example.com --out reports/client
 ```
+
+This uses the default settings. For your own settings, create a `config.json`
+in the project folder (it is ignored by Git) and add `--config config.json`:
+
+```json
+{
+  "cookieBanner": { "acceptSelectors": [".accept-cookies"] },
+  "report": { "clientName": "Shop" }
+}
+```
+
+`acceptSelectors` replaces the built-in list of common cookie buttons; leave
+`cookieBanner` out to keep that list.
 
 This is the new core. It crawls the site, scans every page at 1280px and 390px,
 and writes one folder per scan with `scan.json` (`src/scan-model.ts`),
