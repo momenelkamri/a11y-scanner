@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,7 +7,7 @@ import { parseConfig } from "./config.js";
 import { SHOP_STATES, startShop } from "./fixtures/shop.js";
 import { parseSiteScan, type Viewport } from "./scan-model.js";
 import { VIEWPORTS } from "./scan-session.js";
-import { main, scanSite, statesFor } from "./scan.js";
+import { main, namedPages, scanSite, statesFor } from "./scan.js";
 import { allowLocalTarget } from "./url-security.js";
 
 test("scans a local site from the command line and writes a valid scan file", async (t) => {
@@ -41,6 +41,39 @@ test("scans a local site from the command line and writes a valid scan file", as
     ["desktop", "ok"],
     ["mobile", "ok"],
   ]);
+});
+
+test("scans only the named pages with --only, however many there are", async (t) => {
+  const shop = await startShop({ cookieBanner: false });
+  const directory = await mkdtemp(join(tmpdir(), "a11y-only-"));
+  t.after(async () => {
+    await shop.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  t.mock.method(console, "log", () => undefined);
+  const configPath = join(directory, "config.json");
+  // Neither the limit nor the critical page may change what was asked for.
+  await writeFile(configPath, JSON.stringify({ maxPages: 1, pauseMs: 0, criticalUrls: ["/checkout"] }));
+
+  const out = join(directory, "uit");
+  await main([`${shop.origin}/contact`, "/winkelwagen", "/contact/", "--only", "--allow-local", "--config", configPath, "--out", out]);
+  const [folder] = await readdir(out);
+  const file = join(out, folder, "scan.json");
+  const scan = parseSiteScan(await readFile(file, "utf8"), file);
+  assert.deepEqual(scan.pages.map(({ url }) => url), [`${shop.origin}/contact`, `${shop.origin}/winkelwagen`]);
+  assert.deepEqual(scan.crawl, {
+    onlyNamed: true, maxPages: 2, sitemap: { status: "not-read", files: [], pages: 0 }, skippedPages: 0, warnings: [],
+  });
+  assert.deepEqual([...new Set(shop.requests)].filter((path) => path !== "/favicon.ico").sort(), ["/contact", "/winkelwagen"]);
+  assert.match(await readFile(join(out, folder, "rapport.html"), "utf8"), /Vooraf is gekozen welke pagina/);
+});
+
+test("refuses named pages that cannot be scanned instead of skipping them", () => {
+  const site = new URL("https://shop.example/a");
+  assert.deepEqual(namedPages(site, ["/b", "https://www.shop.example/a/", "/b?utm_source=x"]), ["https://shop.example/a", "https://shop.example/b"]);
+  assert.throws(() => namedPages(site, ["https://andere.example/"]), /hoort niet bij shop\.example/);
+  assert.throws(() => namedPages(site, ["/voorwaarden.pdf"]), /geen pagina die de scanner mag openen/);
+  assert.throws(() => namedPages(site, ["/uitloggen"]), /geen pagina die de scanner mag openen/);
 });
 
 test("chooses the states that apply to a page and viewport", () => {
@@ -94,6 +127,8 @@ test("scans menus and modals behind the cookie wall on every page that has them"
 
 test("explains wrong arguments", async () => {
   await assert.rejects(main([]), /Geef precies één adres op/);
+  await assert.rejects(main(["https://example.com", "/contact"]), /of meer adressen met --only/);
+  await assert.rejects(main(["https://example.com", "--only", "--max-pages", "2"]), /niet allebei/);
   await assert.rejects(main(["https://example.com", "--onbekend"]), /--onbekend/);
   await assert.rejects(main(["https://example.com", "--config", "/bestaat/niet.json"]), /kan niet worden gelezen/);
   await assert.rejects(main(["https://example.com", "--max-pages", "veel"]), /maxPages: moet een getal zijn/);

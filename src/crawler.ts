@@ -65,7 +65,7 @@ export function normalizePageUrl(href: string, base?: string): URL | undefined {
 }
 
 /** Hosts count as the same site with or without "www.". */
-function siteHost(url: URL): string {
+export function siteHost(url: URL): string {
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
   return `${url.hostname.toLowerCase().replace(/^www\./, "")}:${port}`;
 }

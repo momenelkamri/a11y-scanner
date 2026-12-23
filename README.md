@@ -30,6 +30,17 @@ in the project folder (it is ignored by Git) and add `--config config.json`:
 `acceptSelectors` replaces the built-in list of common cookie buttons; leave
 `cookieBanner` out to keep that list.
 
+To scan only the pages you name, for example to check a repair, add `--only`:
+
+```bash
+npm run scan -- https://example.com/contact /checkout --only
+```
+
+Every named page is scanned, the first address included, whatever `maxPages`
+says. The sitemap, links and `criticalUrls` are not used. Menus and modals from
+`states` are still opened on these pages. An address of another site, a file or
+an address that performs an action is refused.
+
 This is the new core. It crawls the site, scans every page at 1280px and 390px,
 and writes one folder per scan with `scan.json` (`src/scan-model.ts`),
 `screenshots/`, `handmatig.json`, `rapport.html` and `rapport.pdf`. WCAG 2.1

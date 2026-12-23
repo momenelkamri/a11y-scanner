@@ -71,6 +71,7 @@ export interface ReportTexts {
   manualStatus: Record<ManualStatus, string>;
   pages: string;
   pagesIntro: (scanned: number, skipped: number) => string;
+  onlyNamed: string;
   pagesColumns: [string, string, string];
   pageScanned: string;
   pageUnreliable: string;
@@ -195,6 +196,7 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     },
     pages: "Gescande pagina's",
     pagesIntro: (scanned, skipped) => `De scan bekeek ${scanned === 1 ? "1 pagina" : `${scanned} pagina's`} op een computerscherm (1280 pixels breed) en een telefoonscherm (390 pixels breed).${skipped === 0 ? "" : ` ${skipped === 1 ? "Er is nog 1 andere pagina gevonden die niet is gescand." : `Er zijn nog ${skipped} andere pagina's gevonden die niet zijn gescand.`}`}`,
+    onlyNamed: "Vooraf is gekozen welke pagina's zijn gescand. Er is niet gezocht naar andere pagina's.",
     pagesColumns: ["Pagina", "Computer", "Telefoon"],
     pageScanned: "Gescand",
     pageUnreliable: "Niet betrouwbaar",
@@ -338,6 +340,7 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     },
     pages: "Scanned pages",
     pagesIntro: (scanned, skipped) => `The scan looked at ${scanned === 1 ? "1 page" : `${scanned} pages`} on a computer screen (1280 pixels wide) and a phone screen (390 pixels wide).${skipped === 0 ? "" : ` ${skipped === 1 ? "1 other page was found but not scanned." : `${skipped} other pages were found but not scanned.`}`}`,
+    onlyNamed: "The pages to scan were chosen beforehand. The scan did not look for other pages.",
     pagesColumns: ["Page", "Computer", "Phone"],
     pageScanned: "Scanned",
     pageUnreliable: "Not reliable",

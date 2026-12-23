@@ -357,7 +357,7 @@ function renderPages(input: ReportInput, t: ReportTexts): SafeHtml {
   const { model } = input;
   const { scan, unreliableRuns } = model;
   const cookiePages = scan.pages.filter(({ runs }) => runs.some(({ cookieBanner }) => cookieBanner === "not-accepted")).length;
-  return html`<p>${t.pagesIntro(scan.pages.length, scan.crawl.skippedPages)}</p>
+  return html`<p>${t.pagesIntro(scan.pages.length, scan.crawl.skippedPages)}${scan.crawl.onlyNamed && ` ${t.onlyNamed}`}</p>
 ${cookiePages > 0 && html`<p class="notice">${t.cookiesNotAccepted(cookiePages)}</p>`}
 <table><thead><tr>${t.pagesColumns.map((name) => html`<th scope="col">${name}</th>`)}</tr></thead><tbody>${scan.pages.map(({ url, runs }) =>
     html`<tr><th scope="row">${pageName(url)}</th>${(["desktop", "mobile"] as const).map((id) =>

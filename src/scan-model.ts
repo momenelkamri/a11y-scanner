@@ -151,9 +151,11 @@ export const issueSchema = z.strictObject({
 
 /** How the pages were chosen. */
 export const crawlSchema = z.strictObject({
+  /** Only the pages that were named; the site was not searched for others. */
+  onlyNamed: z.boolean().default(false),
   maxPages: z.number().int().positive(),
   sitemap: z.strictObject({
-    status: z.enum(["found", "not-found"]),
+    status: z.enum(["found", "not-found", "not-read"]),
     files: z.array(z.string()),
     pages: z.number().int().nonnegative(),
   }),
