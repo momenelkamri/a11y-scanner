@@ -107,6 +107,23 @@ that could be read as proof of compliance. The legal text
 in `src/report-texts.ts` carries the date on which it was checked: compare it
 with its sources again, and update that date, when the law or standard changes.
 
+### Compare two scans
+
+```bash
+npm run compare -- reports/client/scan-<old>/scan.json reports/client/scan-<new>/scan.json
+```
+
+This prints what was resolved, what is new and what is still open. A problem is
+only called resolved when every place it was found (page, viewport and state)
+was scanned again with success. Otherwise it is listed as not checked again,
+with the reason. After a scan with `--only`, that applies to problems that also
+occurred on other pages. Problems on pages that the old scan did not cover are
+listed apart, as they need not be new.
+
+A problem is recognised by its rule and the selector of the element. When a
+redesign renames an element, the same problem can therefore show up as resolved
+and as new.
+
 `--allow-local` permits the exact host and port of the start URL, for test
 environments only. Other private addresses and cloud metadata stay blocked.
 To try it locally:
