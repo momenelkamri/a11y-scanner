@@ -178,6 +178,7 @@ export async function scanSite(
         });
         for (const { url, run } of steps) {
           const pageUrl = addFlowRun(pages, url, run);
+          queue.markScanned(pageUrl);
           options.onPage?.({ url: pageUrl, source: "flow", runs: [run] });
         }
       }

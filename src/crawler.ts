@@ -92,7 +92,7 @@ export class CrawlQueue {
   readonly #maxPages: number;
   readonly #policy: UrlPolicy;
   #next = 0;
-  #overflow = 0;
+  readonly #overflow = new Set<string>();
 
   constructor(startUrl: URL, maxPages: number, policy: UrlPolicy) {
     this.#maxPages = maxPages;
@@ -137,7 +137,7 @@ export class CrawlQueue {
       return false;
     }
     if (this.#accepted.length >= this.#maxPages) {
-      this.#overflow += 1;
+      this.#overflow.add(key);
       return false;
     }
     this.#perPath.set(pathKey, samePath + 1);
@@ -158,9 +158,14 @@ export class CrawlQueue {
     return this.#accepted.length;
   }
 
+  /** A page that did not fit within the limit, but was scanned as part of a flow. */
+  markScanned(url: string): void {
+    this.#overflow.delete(pageKey(new URL(url)));
+  }
+
   /** Pages that were found but did not fit within the limit. */
   get skippedCount(): number {
-    return this.#overflow;
+    return this.#overflow.size;
   }
 }
 

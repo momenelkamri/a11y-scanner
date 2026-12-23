@@ -155,6 +155,8 @@ test("walks through a flow in one window and stores each step with its page", as
         [shop.origin + path, "mobile", `bestellen/${stepId}`],
       ], selector);
     }
+    // Of the 8 sitemap pages above the limit, the flow scanned the cart and the checkout.
+    assert.equal(scan.crawl.skippedPages, 6);
     assert.match(scan.crawl.warnings.join("\n"), /Flow "Elders" overgeslagen/);
     assert.deepEqual(shop.writes, []);
   } finally {
