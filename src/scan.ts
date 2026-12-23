@@ -18,7 +18,7 @@ import {
   type SitemapResult,
 } from "./crawler.js";
 import { buildIssues } from "./issues.js";
-import { scanPage, scanState } from "./page-scanner.js";
+import { scanFlow, scanPage, scanState } from "./page-scanner.js";
 import { SCREENSHOT_FOLDER, ScreenshotStore } from "./screenshots.js";
 import { SCAN_SCHEMA_VERSION, type Crawl, type PageRun, type ScannedPage, type SiteScan, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession } from "./scan-session.js";
@@ -52,7 +52,7 @@ export interface ScanSiteOptions {
   only?: string[];
   /** Folder for one screenshot per issue; no screenshots without it. */
   screenshotDirectory?: string;
-  /** Called once per page, in the order the pages finish. */
+  /** Called once per page, in the order the pages finish, and then once per flow step. */
   onPage?: (page: ScannedPage) => void;
 }
 
@@ -99,6 +99,9 @@ export async function scanSite(
     let sitemap: Pick<SitemapResult, "files" | "pages"> & { status: Crawl["sitemap"]["status"] };
     if (named !== undefined) {
       named.forEach((page) => queue.add(page, "critical"));
+      if (config.flows.length > 0) {
+        crawlWarnings.push("De flows uit de configuratie zijn overgeslagen, omdat alleen de genoemde pagina's zijn gescand.");
+      }
       sitemap = { status: "not-read", files: [], pages: [] };
     } else {
       for (const address of config.criticalUrls) {
@@ -110,6 +113,9 @@ export async function scanSite(
       // Pages named by a state must be scanned, or the state never is.
       for (const address of config.states.flatMap(({ pages }) => pages ?? [])) {
         queue.add(address, "critical", target.toString());
+      }
+      for (const { start } of config.flows) {
+        queue.add(start, "critical", target.toString());
       }
 
       const found = await readSitemaps(session, target, queue, config);
@@ -157,6 +163,26 @@ export async function scanSite(
       options.onPage?.(page);
     });
 
+    for (const flow of named === undefined ? config.flows : []) {
+      const start = new URL(flow.start, target);
+      if (!queue.isOnSite(start)) {
+        crawlWarnings.push(`Flow "${flow.label}" overgeslagen: ${flow.start} is geen pagina van deze site.`);
+        continue;
+      }
+      for (const viewport of VIEWPORTS.filter(({ id }) => flow.viewports?.includes(id) ?? true)) {
+        await delay(config.pauseMs);
+        const steps = await scanFlow(session, start.toString(), viewport, flow, config, {
+          screenshots,
+          pauseMs: config.pauseMs,
+          isOnSite: (url) => queue.isOnSite(new URL(url)),
+        });
+        for (const { url, run } of steps) {
+          const pageUrl = addFlowRun(pages, url, run);
+          options.onPage?.({ url: pageUrl, source: "flow", runs: [run] });
+        }
+      }
+    }
+
     return {
       schemaVersion: SCAN_SCHEMA_VERSION,
       tool: {
@@ -181,6 +207,19 @@ export async function scanSite(
   } finally {
     await session.close();
   }
+}
+
+/** Stores a flow step with the page it led to, and returns the address of that page. */
+function addFlowRun(pages: ScannedPage[], address: string, run: PageRun): string {
+  const url = normalizePageUrl(address) ?? new URL(address);
+  const key = pageKey(url);
+  const page = pages.find((other) => pageKey(new URL(other.url)) === key);
+  if (page === undefined) {
+    pages.push({ url: url.toString(), source: "flow", runs: [run] });
+    return url.toString();
+  }
+  page.runs.push(run);
+  return page.url;
 }
 
 /**

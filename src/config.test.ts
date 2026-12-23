@@ -60,6 +60,19 @@ test("reports missing, duplicate and reserved states", () => {
   assert.match(messageFor({ states: [{ ...menu, id: "default" }] }), /"default" is gereserveerd/);
 });
 
+test("checks flows and their steps", () => {
+  const step = { id: "wagen", label: "Winkelwagen", click: ["#toevoegen"], waitFor: "#wagen" };
+  const flow = { id: "bestellen", label: "Bestellen", start: "/product/jas", steps: [step] };
+  assert.equal(parseConfig({ flows: [flow] }).flows[0].steps[0].waitFor, "#wagen");
+  assert.deepEqual(parseConfig({}).flows, []);
+  assert.match(messageFor({ flows: [flow, flow] }), /flows: elke id mag maar één keer/);
+  assert.match(messageFor({ flows: [{ ...flow, steps: [step, step] }] }), /flows\[0\]\.steps: elke id mag maar één keer/);
+  assert.match(messageFor({ flows: [{ ...flow, steps: [] }] }), /flows\[0\]\.steps: moet minstens 1/);
+  assert.match(messageFor({ flows: [{ ...flow, id: "a/b" }] }), /flows\[0\]\.id: mag alleen kleine letters/);
+  assert.match(messageFor({ flows: [{ ...flow, start: "product" }] }), /flows\[0\]\.start: moet met \/ beginnen/);
+  assert.match(messageFor({ flows: [{ ...flow, steps: [{ ...step, waitFor: undefined }] }] }), /steps\[0\]\.waitFor: ontbreekt/);
+});
+
 test("reports every problem at once", () => {
   const message = messageFor({ maxPages: 0, language: "de" });
   assert.match(message, /maxPages/);

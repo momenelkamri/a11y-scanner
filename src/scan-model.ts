@@ -10,11 +10,23 @@ export const viewportSchema = z.strictObject({
   height: z.number().int().positive(),
 });
 
-/** What was open on the page: "default", or a menu or modal from the configuration. */
+/**
+ * What was open on the page: "default", a menu or modal from the configuration,
+ * or a step of a flow, written as "<flow>/<step>".
+ */
 export const pageStateSchema = z.strictObject({
   id: z.string().min(1),
   label: z.string().min(1),
 });
+
+/** Configured ids never contain a slash, so a flow step cannot be mistaken for a state. */
+export function flowStateId(flowId: string, stepId: string): string {
+  return `${flowId}/${stepId}`;
+}
+
+export function isFlowState(stateId: string): boolean {
+  return stateId.includes("/");
+}
 
 export const DEFAULT_PAGE_STATE: PageState = { id: "default", label: "Standaard" };
 
@@ -81,7 +93,7 @@ export const unreliableReasonSchema = z.enum([
   "timeout",
   "navigation-failed",
   "scan-failed",
-  /** A configured menu or modal could not be opened. */
+  /** A configured menu, modal or flow step could not be opened. */
   "state-failed",
 ]);
 
@@ -126,7 +138,7 @@ export const pageRunSchema = z.discriminatedUnion("status", [
 
 export const pageSchema = z.strictObject({
   url: z.url(),
-  source: z.enum(["start", "critical", "sitemap", "link"]),
+  source: z.enum(["start", "critical", "sitemap", "link", "flow"]),
   runs: z.array(pageRunSchema).min(1),
 });
 

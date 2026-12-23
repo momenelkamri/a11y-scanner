@@ -339,14 +339,15 @@ function runSummary(runs: PageRun[], t: ReportTexts): HtmlValue {
   });
 }
 
-/** One row per page and reason, naming every screen it applies to. */
+/** One row per page, opened menu, modal or flow step and reason, naming every screen it applies to. */
 function combineRuns(model: ReportModel, t: ReportTexts): { page: string; screens: string[]; reason: string }[] {
   const rows = new Map<string, { page: string; screens: string[]; reason: string }>();
   for (const { pageUrl, run } of model.unreliableRuns) {
     // The stored detail is Dutch, so the English report only has the reason.
     const reason = model.language === "nl" ? run.detail : t.reasons[run.reason];
-    const key = `${pageUrl}\n${reason}`;
-    const row = rows.get(key) ?? { page: pageName(pageUrl), screens: [], reason };
+    const page = `${pageName(pageUrl)}${run.state.id === "default" ? "" : ` (${run.state.label})`}`;
+    const key = `${page}\n${reason}`;
+    const row = rows.get(key) ?? { page, screens: [], reason };
     row.screens.push(t.viewport[run.viewport.id]);
     rows.set(key, row);
   }

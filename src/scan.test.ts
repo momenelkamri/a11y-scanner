@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { parseConfig } from "./config.js";
-import { SHOP_STATES, startShop } from "./fixtures/shop.js";
-import { parseSiteScan, type Viewport } from "./scan-model.js";
+import { SHOP_FLOW, SHOP_FLOW_FINDINGS, SHOP_STATES, startShop } from "./fixtures/shop.js";
+import { parseSiteScan, siteScanSchema, type Viewport } from "./scan-model.js";
 import { VIEWPORTS } from "./scan-session.js";
 import { main, namedPages, scanSite, statesFor } from "./scan.js";
 import { allowLocalTarget } from "./url-security.js";
@@ -119,6 +119,43 @@ test("scans menus and modals behind the cookie wall on every page that has them"
       ]],
     ]);
     assert.equal(scan.pages[1].source, "critical");
+    assert.deepEqual(shop.writes, []);
+  } finally {
+    await shop.close();
+  }
+});
+
+test("walks through a flow in one window and stores each step with its page", async () => {
+  const shop = await startShop();
+  try {
+    const config = parseConfig({
+      maxPages: 2,
+      pauseMs: 0,
+      cookieBanner: { acceptSelectors: ["#cookies-accepteren"] },
+      keyboard: { enabled: false },
+      flows: [SHOP_FLOW, { ...SHOP_FLOW, id: "elders", label: "Elders", start: "https://andere.example/" }],
+    });
+    const scan = await scanSite(shop.origin, config, { policy: allowLocalTarget(shop.origin) });
+    siteScanSchema.parse(scan);
+    assert.deepEqual(scan.pages.map(({ url, source, runs }) => [
+      url.slice(shop.origin.length), source, runs.map((run) => `${run.viewport.id}/${run.state.id}/${run.status}/${run.cookieBanner}`),
+    ]), [
+      ["/", "start", ["desktop/default/ok/accepted", "mobile/default/ok/accepted"]],
+      ["/product/regenjas", "critical", [
+        "desktop/default/ok/accepted", "mobile/default/ok/accepted",
+        "desktop/bestellen/toevoegen/ok/accepted", "mobile/bestellen/toevoegen/ok/accepted",
+      ]],
+      ["/winkelwagen", "flow", ["desktop/bestellen/winkelwagen/ok/accepted", "mobile/bestellen/winkelwagen/ok/accepted"]],
+      ["/checkout", "flow", ["desktop/bestellen/kassa/ok/accepted", "mobile/bestellen/kassa/ok/accepted"]],
+    ]);
+    for (const { path, stepId, ruleId, selector } of SHOP_FLOW_FINDINGS) {
+      const issue = scan.issues.find((other) => other.ruleId === ruleId && other.occurrences[0].node.target[0] === selector);
+      assert.deepEqual(issue?.occurrences.map(({ pageUrl, viewportId, stateId }) => [pageUrl, viewportId, stateId]), [
+        [shop.origin + path, "desktop", `bestellen/${stepId}`],
+        [shop.origin + path, "mobile", `bestellen/${stepId}`],
+      ], selector);
+    }
+    assert.match(scan.crawl.warnings.join("\n"), /Flow "Elders" overgeslagen/);
     assert.deepEqual(shop.writes, []);
   } finally {
     await shop.close();

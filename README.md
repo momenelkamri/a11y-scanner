@@ -41,6 +41,36 @@ says. The sitemap, links and `criticalUrls` are not used. Menus and modals from
 `states` are still opened on these pages. An address of another site, a file or
 an address that performs an action is refused.
 
+### Flows: steps that belong together
+
+Every page is normally opened in a new browser window, so a cart is always
+empty. A flow takes steps in one window and scans after each of them:
+
+```json
+{
+  "flows": [{
+    "id": "bestellen",
+    "label": "Bestellen",
+    "start": "/product/regenjas",
+    "steps": [
+      { "id": "toevoegen", "label": "In winkelwagen", "click": ["#add"], "waitFor": ".cart-message" },
+      { "id": "kassa", "label": "Kassa", "click": [".cart-message a", "#checkout"], "waitFor": "#delivery" }
+    ]
+  }]
+}
+```
+
+`waitFor` is something that only becomes visible because of that step; a step
+whose `waitFor` is visible beforehand fails. When a step fails, it and the steps
+after it are reported as unreliable. Add `"viewports": ["desktop"]` when the
+phone needs other clicks, and give the phone its own flow.
+
+The scanner never fills in or submits forms, so a flow only works in shops that
+add products with a script. It clicks nothing but the configured elements, and
+refuses buttons whose text says that they place an order or start a payment,
+also in `states`. It recognises those by their text, so always let the last step
+stop before the order. A flow must stay on the scanned site. `--only` skips flows.
+
 This is the new core. It crawls the site, scans every page at 1280px and 390px,
 and writes one folder per scan with `scan.json` (`src/scan-model.ts`),
 `screenshots/`, `handmatig.json`, `rapport.html` and `rapport.pdf`. WCAG 2.1
