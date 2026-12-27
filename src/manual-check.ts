@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Language } from "./rule-texts.js";
+import type { Issue } from "./scan-model.js";
 import { parseJsonWithSchema } from "./schema-errors.js";
 
 /** Lies next to the scan file; the reviewer fills it in by hand. */
@@ -35,14 +36,14 @@ export const MANUAL_CHECK_ITEMS = [
   {
     id: "keyboard",
     criteria: ["2.1.1", "2.1.2", "2.4.3", "2.4.7"],
-    nl: { title: "Bediening met het toetsenbord", check: "Is het mogelijk om zonder muis te zoeken, een product te kiezen en af te rekenen? Is steeds te zien waar de focus is?" },
-    en: { title: "Keyboard operation", check: "Can you search, choose a product and check out without a mouse? Can you always see where the focus is?" },
+    nl: { title: "Bediening met het toetsenbord", check: "Is alles zonder muis te bedienen, zoals het menu, zoeken, formulieren en in een webshop het afrekenen? Is steeds te zien waar de focus is?" },
+    en: { title: "Keyboard operation", check: "Can everything be operated without a mouse, such as the menu, search, forms and, in a web shop, the checkout? Can you always see where the focus is?" },
   },
   {
     id: "screen-reader",
     criteria: ["1.3.1", "4.1.2", "4.1.3"],
-    nl: { title: "Gebruik met een schermlezer", check: "Zijn menu, productkeuze, winkelwagen en betaling te begrijpen en te bedienen met een schermlezer?" },
-    en: { title: "Use with a screen reader", check: "Can the menu, product choice, cart and payment be understood and operated with a screen reader?" },
+    nl: { title: "Gebruik met een schermlezer", check: "Zijn het menu, de inhoud, formulieren en in een webshop de winkelwagen en betaling te begrijpen en te bedienen met een schermlezer?" },
+    en: { title: "Use with a screen reader", check: "Can the menu, the content, forms and, in a web shop, the cart and payment be understood and operated with a screen reader?" },
   },
   {
     id: "zoom",
@@ -113,4 +114,17 @@ export function manualCheckTemplate(language: Language): ManualCheck {
     })),
     findings: [],
   };
+}
+
+/**
+ * Manual questions answered with "ok" while the reviewer confirmed a problem
+ * with the same WCAG criterion, so the report would contradict itself.
+ */
+export function contradictions(manual: ManualCheck, issues: Pick<Issue, "id" | "criteria">[]): string[] {
+  const confirmed = new Set(manual.findings.filter(({ verdict }) => verdict === "confirmed").map(({ id }) => id));
+  const criteria = new Set(issues.filter(({ id }) => confirmed.has(id)).flatMap((issue) => issue.criteria.map(({ id }) => id)));
+  return MANUAL_CHECK_ITEMS
+    .filter((item) => manual.items.some(({ id, status }) => id === item.id && status === "ok") &&
+      item.criteria.some((id) => criteria.has(id)))
+    .map((item) => `Bij "${item.nl.title}" staat dat er geen problemen zijn, maar bij de meldingen is zo'n probleem bevestigd. Pas een van de twee aan.`);
 }

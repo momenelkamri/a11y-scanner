@@ -1,5 +1,5 @@
 import { SafeHtml, html, type HtmlValue } from "./html.js";
-import { MANUAL_CHECK_ITEMS, type ManualCheck, type ManualStatus, type Verdict } from "./manual-check.js";
+import { MANUAL_CHECK_ITEMS, contradictions, type ManualCheck, type ManualStatus, type Verdict } from "./manual-check.js";
 import type { ReportModel, RuleGroup } from "./report-model.js";
 import { REPORT_TEXTS } from "./report-texts.js";
 import type { Issue } from "./scan-model.js";
@@ -107,17 +107,19 @@ export function renderReviewForm(form: ReviewForm): string {
   const certain = [...model.failures, ...[...model.bestPractices, ...model.wcag22].filter(({ outcome }) => outcome === "fail")];
   const judged = new Set(manual.findings.map(({ id }) => id));
   const open = doubts.flatMap(({ issues }) => issues).filter(({ id }) => !judged.has(id)).length;
+  const conflicts = errors.length > 0 ? [] : contradictions(manual, model.scan.issues);
   return html`<!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${errors.length > 0 && "Fout: "}Handmatige controle - ${form.clientName}</title><style>${STYLES}</style></head><body>
 <main><h1>Handmatige controle van ${form.clientName}</h1>
 ${form.saved && html`<p class="message" role="status">Opgeslagen. Het rapport is bijgewerkt.</p>`}
+${conflicts.length > 0 && html`<div class="message wrong"><p><strong>Het rapport spreekt zichzelf tegen.</strong></p><ul>${conflicts.map((conflict) => html`<li>${conflict}</li>`)}</ul></div>`}
 ${errors.length > 0 && html`<div class="message wrong" role="alert"><p><strong>Nog niet opgeslagen.</strong></p><ul>${errors.map(({ field, message }) =>
     html`<li>${field === "" ? message : html`<a href="#${field}">${message}</a>`}</li>`)}</ul></div>`}
 <p><a href="/rapport.html" target="_blank">Rapport bekijken</a> · <a href="/rapport.pdf" target="_blank">PDF bekijken</a></p>
 <form method="post" action="/"><input type="hidden" name="token" value="${form.token}">
 <h2>1. Zelf testen</h2>
-${form.keyPages.length > 0 && html`<p>Test in elk geval deze pagina's. Leg voor het afrekenen eerst zelf een product in de winkelwagen. De scan doet dat alleen als er een flow is ingesteld.</p><ul>${form.keyPages.map((url) => html`<li>${pageLink(url)}</li>`)}</ul>`}
+${form.keyPages.length > 0 && html`<p>Test in elk geval deze pagina's. Is het een webshop, leg dan voor het afrekenen eerst zelf een product in de winkelwagen. De scan doet dat alleen als er een flow is ingesteld.</p><ul>${form.keyPages.map((url) => html`<li>${pageLink(url)}</li>`)}</ul>`}
 ${MANUAL_CHECK_ITEMS.map((item) => renderItem(item, form))}
 <h2>2. Twijfelgevallen</h2>
 <p>${open === 0 ? "Alles is beoordeeld." : `Nog ${open} te beoordelen.`} Een echt probleem telt daarna mee in de conclusie van het rapport. Geen probleem verdwijnt uit het rapport.</p>
