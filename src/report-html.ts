@@ -1,7 +1,7 @@
 import type { FailureComparison } from "./report-comparison.js";
 import { html, type HtmlValue, SafeHtml } from "./html.js";
 import { FOCUS_VISIBLE_RULE } from "./keyboard-check.js";
-import { MANUAL_CHECK_ITEMS, type ManualCheck } from "./manual-check.js";
+import { manualResults, type ManualCheck, type ManualStatus } from "./manual-check.js";
 import { countByImpact, planRepairs, readContrast, readContrastObstacle, type Phase, type ReportModel, type RuleGroup } from "./report-model.js";
 import { REPORT_TEXTS, WCAG_SOURCE, formatDate, type ReportTexts } from "./report-texts.js";
 import { failureText } from "./rule-texts.js";
@@ -270,8 +270,8 @@ function countIssues(groups: RuleGroup[]): number {
 function renderConclusion({ model, manual }: ReportInput, t: ReportTexts): SafeHtml {
   const { failures, reviews, scannedPages, unreliableRuns } = model;
   const unreliablePages = new Set(unreliableRuns.map(({ pageUrl }) => pageUrl)).size;
-  const countManual = (wanted: string): number => MANUAL_CHECK_ITEMS.filter(({ id }) =>
-    (manual.items.find((item) => item.id === id)?.status ?? "not-checked") === wanted).length;
+  const results = manualResults(manual, model.scan.issues);
+  const countManual = (wanted: ManualStatus): number => results.filter(({ status }) => status === wanted).length;
   const [reviewCount, manualProblems, manualOpen] = [countIssues(reviews), countManual("problem"), countManual("not-checked")];
   return html`${scannedPages === 0
     ? html`<p class="notice">${t.noConclusion}</p>`
@@ -342,18 +342,20 @@ export function hasManualResults(manual: ManualCheck): boolean {
 }
 
 function renderManual(input: ReportInput, t: ReportTexts): SafeHtml {
-  const { manual, model: { language } } = input;
+  const { manual, model } = input;
+  const { language } = model;
+  const groups = [...model.failures, ...model.bestPractices, ...model.wcag22];
   const date = manual.checkedOn === "" ? "" : formatDate(manual.checkedOn, language);
-  const results = new Map(manual.items.map((item) => [item.id, item]));
   return html`<p>${t.manualIntro}</p>
 ${hasManualResults(manual)
     ? (manual.checkedBy !== "" || date !== "") && html`<p>${t.manualBy(manual.checkedBy, date)}</p>`
     : html`<p class="notice">${t.manualPending}</p>`}
 <table><thead><tr>${t.manualColumns.map((name) => html`<th scope="col">${name}</th>`)}</tr></thead><tbody>
-${MANUAL_CHECK_ITEMS.map((item) => {
-    const result = results.get(item.id);
+${manualResults(manual, model.scan.issues).map(({ item, status, notes, confirmedIds }) => {
+    const related = groups.filter(({ issues }) => issues.some(({ id }) => confirmedIds.includes(id)));
     return html`<tr><th scope="row">${item[language].title}<br><span class="question">${item[language].check}<br><span class="soft small">WCAG ${item.criteria.join(", ")}</span></span></th>
-<td>${t.manualStatus[result?.status ?? "not-checked"]}</td><td>${(result?.notes ?? "") === "" ? "–" : result?.notes.split(/\n+/).map((line) => html`<p>${line}</p>`)}</td></tr>`;
+<td>${t.manualStatus[status]}</td><td>${notes === "" && related.length === 0 && "–"}${notes !== "" && notes.split(/\n+/).map((line) => html`<p>${line}</p>`)}${related.map((group) =>
+      html`<p>${t.manualRelated} ${link(`#${groupId(group)}`, group.text.title)}.</p>`)}</td></tr>`;
   })}</tbody></table>`;
 }
 

@@ -77,10 +77,7 @@ const manualCheckSchema = z.strictObject({
     check: z.string().optional(),
     status: manualStatusSchema.default("not-checked"),
     notes: z.string().trim().default(""),
-  }).refine(
-    ({ status, notes }) => status !== "problem" || notes !== "",
-    { message: "beschrijf het gevonden probleem", path: ["notes"] },
-  )).refine(
+  })).refine(
     (items) => new Set(items.map(({ id }) => id)).size === items.length,
     "elke id mag maar één keer voorkomen",
   ).default([]),
@@ -93,6 +90,16 @@ const manualCheckSchema = z.strictObject({
     (findings) => new Set(findings.map(({ id }) => id)).size === findings.length,
     "elke id mag maar één keer voorkomen",
   ).default([]),
+}).superRefine(({ items, findings }, context) => {
+  // A confirmed issue can be the description. The form checks that it belongs to the question.
+  if (findings.some(({ verdict }) => verdict === "confirmed")) {
+    return;
+  }
+  items.forEach(({ status, notes }, index) => {
+    if (status === "problem" && notes === "") {
+      context.addIssue({ code: "custom", message: "beschrijf het gevonden probleem", path: ["items", index, "notes"] });
+    }
+  });
 });
 
 export type ManualCheck = z.output<typeof manualCheckSchema>;
@@ -116,15 +123,34 @@ export function manualCheckTemplate(language: Language): ManualCheck {
   };
 }
 
-/**
- * Manual questions answered with "ok" while the reviewer confirmed a problem
- * with the same WCAG criterion, so the report would contradict itself.
- */
-export function contradictions(manual: ManualCheck, issues: Pick<Issue, "id" | "criteria">[]): string[] {
+export interface ManualResult {
+  item: (typeof MANUAL_CHECK_ITEMS)[number];
+  status: ManualStatus;
+  notes: string;
+  /** Issues with the same WCAG criterion that the reviewer confirmed. */
+  confirmedIds: string[];
+  /** The answer said there was no problem, but a confirmed issue says otherwise. */
+  corrected: boolean;
+}
+
+/** The answers as the report shows them. A confirmed issue outweighs an answer that denies it. */
+export function manualResults(manual: ManualCheck, issues: Pick<Issue, "id" | "criteria">[]): ManualResult[] {
   const confirmed = new Set(manual.findings.filter(({ verdict }) => verdict === "confirmed").map(({ id }) => id));
-  const criteria = new Set(issues.filter(({ id }) => confirmed.has(id)).flatMap((issue) => issue.criteria.map(({ id }) => id)));
-  return MANUAL_CHECK_ITEMS
-    .filter((item) => manual.items.some(({ id, status }) => id === item.id && status === "ok") &&
-      item.criteria.some((id) => criteria.has(id)))
-    .map((item) => `Bij "${item.nl.title}" staat dat er geen problemen zijn, maar bij de meldingen is zo'n probleem bevestigd. Pas een van de twee aan.`);
+  return MANUAL_CHECK_ITEMS.map((item) => {
+    const criteria: readonly string[] = item.criteria;
+    const answer = manual.items.find(({ id }) => id === item.id);
+    const status = answer?.status ?? "not-checked";
+    const confirmedIds = issues
+      .filter((issue) => confirmed.has(issue.id) && issue.criteria.some(({ id }) => criteria.includes(id)))
+      .map(({ id }) => id);
+    const corrected = confirmedIds.length > 0 && (status === "ok" || status === "not-applicable");
+    return { item, status: corrected ? "problem" : status, notes: answer?.notes ?? "", confirmedIds, corrected };
+  });
+}
+
+/** Tells the reviewer which answers the report shows differently, and why. */
+export function correctionNotices(manual: ManualCheck, issues: Pick<Issue, "id" | "criteria">[]): string[] {
+  return manualResults(manual, issues)
+    .filter(({ corrected }) => corrected)
+    .map(({ item }) => `Bij "${item.nl.title}" koos je geen probleem, maar je bevestigde wel een melding die daarbij hoort. Het rapport toont daarom "Probleem gevonden".`);
 }

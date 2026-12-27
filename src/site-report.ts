@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 import { isCliEntry } from "./cli-entry.js";
 import { loadConfig, type ScanConfig } from "./config.js";
 import { html } from "./html.js";
-import { MANUAL_CHECK_FILE, contradictions, manualCheckTemplate, parseManualCheck, type ManualCheck } from "./manual-check.js";
+import { MANUAL_CHECK_FILE, correctionNotices, manualCheckTemplate, parseManualCheck, type ManualCheck } from "./manual-check.js";
 import { compareFailures, type FailureComparison } from "./report-comparison.js";
 import { hasManualResults, renderReportHtml, reportTitle, type ReportInput } from "./report-html.js";
 import { buildReportModel } from "./report-model.js";
@@ -214,7 +214,7 @@ export async function writeReport(scanPath: string, options: ReportOptions): Pro
   if (!hasManualResults(manual)) {
     warnings.push(`De handmatige controle is nog niet ingevuld (${MANUAL_CHECK_FILE}).`);
   }
-  warnings.push(...contradictions(manual, scan.issues));
+  warnings.push(...correctionNotices(manual, scan.issues));
   if (missing > 0) {
     warnings.push(`${missing} schermafbeelding(en) niet gevonden.`);
   }
