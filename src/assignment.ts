@@ -197,6 +197,9 @@ export async function main(args: string[]): Promise<void> {
     await mkdir(folder, { recursive: true });
     await writeFile(configPath, `${JSON.stringify(settings, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
     console.log(`\nInstellingen: ${configPath}`);
+    if (config.flows.length === 0 && keyPages.has("cart")) {
+      console.log('Tip: de winkelwagen wordt leeg gescand. Met "flows" in dit bestand scan je hem gevuld. Zie de README.');
+    }
   }
 
   if (inspection.startPage.cookieBanner === "not-accepted" && !values["negeer-cookies"]) {

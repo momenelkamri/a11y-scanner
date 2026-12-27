@@ -116,14 +116,18 @@ async function openGuardedPage(
   await context.route("**/*", async (route) => {
     const request = route.request();
     let isPageNavigation = false;
+    let isWindowNavigation = false;
     try {
       isPageNavigation = request.isNavigationRequest() && request.frame() === page.mainFrame();
+      isWindowNavigation = request.isNavigationRequest() && request.frame().parentFrame() === null;
     } catch {
-      // Requests from detached frames are ordinary resource requests.
+      // Requests from detached frames are ordinary resource requests, but a
+      // window that is still opening has no frame yet either.
+      isWindowNavigation = request.isNavigationRequest();
     }
     try {
       assertAllowedRequest(request.url(), policy);
-      if (isPageNavigation && request.method() !== "GET") {
+      if (isWindowNavigation && request.method() !== "GET") {
         throw new Error("De scanner verstuurt geen formulieren.");
       }
     } catch (error) {

@@ -117,7 +117,7 @@ ${errors.length > 0 && html`<div class="message wrong" role="alert"><p><strong>N
 <p><a href="/rapport.html" target="_blank">Rapport bekijken</a> · <a href="/rapport.pdf" target="_blank">PDF bekijken</a></p>
 <form method="post" action="/"><input type="hidden" name="token" value="${form.token}">
 <h2>1. Zelf testen</h2>
-${form.keyPages.length > 0 && html`<p>Test in elk geval deze pagina's. Leg voor het afrekenen eerst zelf een product in de winkelwagen, want de scan doet dat niet.</p><ul>${form.keyPages.map((url) => html`<li>${pageLink(url)}</li>`)}</ul>`}
+${form.keyPages.length > 0 && html`<p>Test in elk geval deze pagina's. Leg voor het afrekenen eerst zelf een product in de winkelwagen. De scan doet dat alleen als er een flow is ingesteld.</p><ul>${form.keyPages.map((url) => html`<li>${pageLink(url)}</li>`)}</ul>`}
 ${MANUAL_CHECK_ITEMS.map((item) => renderItem(item, form))}
 <h2>2. Twijfelgevallen</h2>
 <p>${open === 0 ? "Alles is beoordeeld." : `Nog ${open} te beoordelen.`} Een echt probleem telt daarna mee in de conclusie van het rapport. Geen probleem verdwijnt uit het rapport.</p>

@@ -49,7 +49,7 @@ export function siteScan(pages: Record<string, PageRun[]>, screenshots?: Readonl
     startUrl: "https://shop.example/",
     startedAt: "2026-12-22T10:00:00.000Z",
     finishedAt: "2026-12-22T10:01:00.000Z",
-    crawl: { maxPages: 25, sitemap: { status: "not-found", files: [], pages: 0 }, skippedPages: 0, warnings: [] },
+    crawl: { onlyNamed: false, maxPages: 25, sitemap: { status: "not-found", files: [], pages: 0 }, skippedPages: 0, warnings: [] },
     pages: scanned,
     issues: buildIssues(scanned, screenshots),
   };

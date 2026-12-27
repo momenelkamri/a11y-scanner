@@ -13,12 +13,14 @@ import {
   orderForVariety,
   pageKey,
   readSitemaps,
+  siteHost,
   type CrawlTarget,
+  type SitemapResult,
 } from "./crawler.js";
 import { buildIssues } from "./issues.js";
-import { scanPage, scanState } from "./page-scanner.js";
+import { scanFlow, scanPage, scanState } from "./page-scanner.js";
 import { SCREENSHOT_FOLDER, ScreenshotStore } from "./screenshots.js";
-import { SCAN_SCHEMA_VERSION, type PageRun, type ScannedPage, type SiteScan, type Viewport } from "./scan-model.js";
+import { SCAN_SCHEMA_VERSION, type Crawl, type PageRun, type ScannedPage, type SiteScan, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession } from "./scan-session.js";
 import { InvalidInputError } from "./schema-errors.js";
 import { parseLanguage, printReport, writeManualTemplate, writeReport } from "./site-report.js";
@@ -31,8 +33,11 @@ import {
 } from "./url-security.js";
 
 const USAGE = `Gebruik: npm run scan -- <url> [opties]
+         npm run scan -- <url> [<pagina> ...] --only [opties]
 
   --config <bestand>  Configuratiebestand (JSON)
+  --only              Scan alleen de genoemde pagina's, zonder sitemap en links te volgen.
+                      Een pagina is een pad (/contact) of een volledig adres van dezelfde site
   --max-pages <n>     Hoeveel pagina's hoogstens (standaard 25, of de waarde uit de configuratie)
   --lang nl|en        Taal van het rapport (standaard uit de configuratie, anders nl)
   --out <map>         Map voor de resultaten (standaard: reports/<host>)
@@ -40,10 +45,34 @@ const USAGE = `Gebruik: npm run scan -- <url> [opties]
 
 export interface ScanSiteOptions {
   policy?: UrlPolicy;
+  /**
+   * Scan only the start address and these pages, however many there are: the
+   * sitemap, links and critical pages from the configuration are left out.
+   */
+  only?: string[];
   /** Folder for one screenshot per issue; no screenshots without it. */
   screenshotDirectory?: string;
-  /** Called once per page, in the order the pages finish. */
+  /** Called once per page, in the order the pages finish, and then once per flow step. */
   onPage?: (page: ScannedPage) => void;
+}
+
+/** The addresses to scan with `only`, without duplicates. Refuses what cannot be scanned. */
+export function namedPages(site: URL, addresses: string[]): string[] {
+  const pages = new Map<string, string>();
+  for (const address of [site.toString(), ...addresses]) {
+    const url = normalizePageUrl(address, site.toString());
+    if (url === undefined) {
+      throw new InvalidInputError(`${address} is geen pagina die de scanner mag openen.`);
+    }
+    if (siteHost(url) !== siteHost(site)) {
+      throw new InvalidInputError(`${address} hoort niet bij ${site.host}. Scan een andere site apart.`);
+    }
+    const key = pageKey(url);
+    if (!pages.has(key)) {
+      pages.set(key, url.toString());
+    }
+  }
+  return [...pages.values()];
 }
 
 /**
@@ -57,29 +86,44 @@ export async function scanSite(
 ): Promise<SiteScan> {
   const policy = options.policy ?? PUBLIC_ONLY;
   const target = parsePublicHttpUrl(startUrl, policy);
+  const named = options.only === undefined ? undefined : namedPages(target, options.only);
   await assertPublicDnsResolution(target, policy);
 
+  const maxPages = named?.length ?? config.maxPages;
   const startedAt = new Date().toISOString();
   const session = await startScanSession(policy);
   try {
-    const queue = new CrawlQueue(target, config.maxPages, policy);
+    const queue = new CrawlQueue(target, maxPages, policy);
     queue.add(target.toString(), "start");
     const crawlWarnings: string[] = [];
-    for (const address of config.criticalUrls) {
-      if (!queue.add(address, "critical", target.toString())) {
-        crawlWarnings.push(`Kritieke pagina ${address} overgeslagen: geen pagina van deze site, dubbel of boven de limiet.`);
+    let sitemap: Pick<SitemapResult, "files" | "pages"> & { status: Crawl["sitemap"]["status"] };
+    if (named !== undefined) {
+      named.forEach((page) => queue.add(page, "critical"));
+      if (config.flows.length > 0) {
+        crawlWarnings.push("De flows uit de configuratie zijn overgeslagen, omdat alleen de genoemde pagina's zijn gescand.");
       }
-    }
+      sitemap = { status: "not-read", files: [], pages: [] };
+    } else {
+      for (const address of config.criticalUrls) {
+        if (!queue.add(address, "critical", target.toString())) {
+          crawlWarnings.push(`Kritieke pagina ${address} overgeslagen: geen pagina van deze site, dubbel of boven de limiet.`);
+        }
+      }
 
-    // Pages named by a state must be scanned, or the state never is.
-    for (const address of config.states.flatMap(({ pages }) => pages ?? [])) {
-      queue.add(address, "critical", target.toString());
-    }
+      // Pages named by a state must be scanned, or the state never is.
+      for (const address of config.states.flatMap(({ pages }) => pages ?? [])) {
+        queue.add(address, "critical", target.toString());
+      }
+      for (const { start } of config.flows) {
+        queue.add(start, "critical", target.toString());
+      }
 
-    const sitemap = await readSitemaps(session, target, queue, config);
-    crawlWarnings.push(...sitemap.warnings);
-    for (const page of orderForVariety(sitemap.pages)) {
-      queue.add(page, "sitemap");
+      const found = await readSitemaps(session, target, queue, config);
+      crawlWarnings.push(...found.warnings);
+      for (const page of orderForVariety(found.pages)) {
+        queue.add(page, "sitemap");
+      }
+      sitemap = found;
     }
 
     const screenshots = options.screenshotDirectory === undefined
@@ -93,7 +137,9 @@ export async function scanSite(
           await delay(config.pauseMs);
         }
         const run = await scanPage(session, url, viewport, config, {
-          onLinks: (links) => links.forEach((link) => queue.add(link, "link")),
+          ...(named === undefined
+            ? { onLinks: (links: string[]) => links.forEach((link) => queue.add(link, "link")) }
+            : {}),
           screenshots,
         });
         runs.push(run);
@@ -117,6 +163,27 @@ export async function scanSite(
       options.onPage?.(page);
     });
 
+    for (const flow of named === undefined ? config.flows : []) {
+      const start = new URL(flow.start, target);
+      if (!queue.isOnSite(start)) {
+        crawlWarnings.push(`Flow "${flow.label}" overgeslagen: ${flow.start} is geen pagina van deze site.`);
+        continue;
+      }
+      for (const viewport of VIEWPORTS.filter(({ id }) => flow.viewports?.includes(id) ?? true)) {
+        await delay(config.pauseMs);
+        const steps = await scanFlow(session, start.toString(), viewport, flow, config, {
+          screenshots,
+          pauseMs: config.pauseMs,
+          isOnSite: (url) => queue.isOnSite(new URL(url)),
+        });
+        for (const { url, run } of steps) {
+          const pageUrl = addFlowRun(pages, url, run);
+          queue.markScanned(pageUrl);
+          options.onPage?.({ url: pageUrl, source: "flow", runs: [run] });
+        }
+      }
+    }
+
     return {
       schemaVersion: SCAN_SCHEMA_VERSION,
       tool: {
@@ -129,7 +196,8 @@ export async function scanSite(
       startedAt,
       finishedAt: new Date().toISOString(),
       crawl: {
-        maxPages: config.maxPages,
+        onlyNamed: named !== undefined,
+        maxPages,
         sitemap: { status: sitemap.status, files: sitemap.files, pages: sitemap.pages.length },
         skippedPages: queue.skippedCount,
         warnings: crawlWarnings,
@@ -140,6 +208,19 @@ export async function scanSite(
   } finally {
     await session.close();
   }
+}
+
+/** Stores a flow step with the page it led to, and returns the address of that page. */
+function addFlowRun(pages: ScannedPage[], address: string, run: PageRun): string {
+  const url = normalizePageUrl(address) ?? new URL(address);
+  const key = pageKey(url);
+  const page = pages.find((other) => pageKey(new URL(other.url)) === key);
+  if (page === undefined) {
+    pages.push({ url: url.toString(), source: "flow", runs: [run] });
+    return url.toString();
+  }
+  page.runs.push(run);
+  return page.url;
 }
 
 /**
@@ -256,7 +337,7 @@ export interface SavedScan {
 }
 
 /** Scans a site and saves the result in its own folder, showing the progress. */
-export async function runScan(target: URL, config: ScanConfig, policy: UrlPolicy, directory: string): Promise<SavedScan> {
+export async function runScan(target: URL, config: ScanConfig, policy: UrlPolicy, directory: string, only?: string[]): Promise<SavedScan> {
   const folder = scanFolder(directory, new Date());
   if (await exists(folder)) {
     throw new Error(`${folder} bestaat al.`);
@@ -265,6 +346,7 @@ export async function runScan(target: URL, config: ScanConfig, policy: UrlPolicy
   try {
     scan = await scanSite(target.toString(), config, {
       policy,
+      only,
       screenshotDirectory: join(folder, SCREENSHOT_FOLDER),
       onPage: (page) => console.log(`${page.url}\n${page.runs.map((run) => `  ${describeRun(run)}`).join("\n")}`),
     });
@@ -296,6 +378,7 @@ export async function main(args: string[]): Promise<void> {
       options: {
         config: { type: "string" },
         "max-pages": { type: "string" },
+        only: { type: "boolean", default: false },
         lang: { type: "string" },
         out: { type: "string" },
         "allow-local": { type: "boolean", default: false },
@@ -310,8 +393,11 @@ export async function main(args: string[]): Promise<void> {
     console.log(USAGE);
     return;
   }
-  if (positionals.length !== 1) {
-    throw new InvalidInputError(`Geef precies één adres op.\n\n${USAGE}`);
+  if (positionals.length !== 1 && !(values.only && positionals.length > 1)) {
+    throw new InvalidInputError(`Geef precies één adres op, of meer adressen met --only.\n\n${USAGE}`);
+  }
+  if (values.only && values["max-pages"] !== undefined) {
+    throw new InvalidInputError("Gebruik --only of --max-pages, niet allebei: --only scant precies de genoemde pagina's.");
   }
 
   let config = await loadConfig(values.config);
@@ -324,7 +410,8 @@ export async function main(args: string[]): Promise<void> {
   const policy = values["allow-local"] ? allowLocalTarget(positionals[0]) : PUBLIC_ONLY;
   const target = parsePublicHttpUrl(positionals[0], policy);
   const directory = values.out ?? resolve("reports", target.hostname.replace(/[^a-z0-9.-]+/gi, "-"));
-  const { scan, scanPath, folder } = await runScan(target, config, policy, directory);
+  const only = values.only ? positionals.slice(1) : undefined;
+  const { scan, scanPath, folder } = await runScan(target, config, policy, directory, only);
 
   for (const warning of scan.crawl.warnings) {
     console.log(`Let op: ${warning}`);

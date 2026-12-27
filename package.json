@@ -12,6 +12,7 @@
     "controle": "tsx src/review-server.ts",
     "scan": "tsx src/scan.ts",
     "report": "tsx src/site-report.ts",
+    "compare": "tsx src/compare.ts",
     "scan:a11y": "tsx src/index.ts",
     "analyze:a11y": "tsx src/analyze.ts",
     "report:a11y": "tsx src/report.ts",

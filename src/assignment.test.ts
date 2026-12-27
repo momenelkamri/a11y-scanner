@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import test from "node:test";
 import { clientFolder, main, storedScans } from "./assignment.js";
-import { startShop } from "./fixtures/shop.js";
+import { SHOP_FLOW, SHOP_FLOW_FINDINGS, startShop } from "./fixtures/shop.js";
 import { startReviewServer } from "./review-server.js";
 
 test("uses one folder per website", () => {
@@ -34,8 +34,14 @@ test("goes from a new assignment to a reviewed report and a comparison", async (
   await main([...options, "--klant", "Winkel", "--voorbereiden"]);
   assert.deepEqual(await readdir(folder), ["config.json"]);
   await assert.rejects(main([...options, "--klant", "Anders"]), /Deze klant bestaat al/);
+  // With a flow the filled cart is scanned as well.
+  const settings = JSON.parse(await readFile(join(folder, "config.json"), "utf8"));
+  await writeFile(join(folder, "config.json"), JSON.stringify({ ...settings, flows: [{ ...SHOP_FLOW, viewports: ["desktop"] }] }));
   await main(options);
   const [first] = await storedScans(folder, 2);
+  for (const { ruleId, selector } of SHOP_FLOW_FINDINGS) {
+    assert.ok(first.scan.issues.some((issue) => issue.ruleId === ruleId && issue.occurrences[0].node.target[0] === selector));
+  }
   const report = (scanPath: string) => readFile(scanPath.replace("scan.json", "rapport.html"), "utf8");
   assert.match(await report(first.scanPath), /Winkel/);
   assert.doesNotMatch(await report(first.scanPath), /Vergelijking met de vorige scan/);

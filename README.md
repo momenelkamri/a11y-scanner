@@ -29,8 +29,9 @@ by their address, so check the list it prints. What it finds is saved in
 stays, it stops before the long scan and says what to add. Use `--voorbereiden`
 to only create the settings, for example to add a menu or modal under `states`.
 
-The cart is scanned empty, because the scanner never adds products or submits
-forms. Test a filled cart and the checkout by hand in step 2.
+The cart is scanned empty, unless you add a [flow](#flows-steps-that-belong-together)
+to the settings that puts a product in it. The scanner never submits forms, so
+test the last part of the checkout by hand in step 2.
 
 **2. `controle`** serves a form on this computer only. It has the manual
 questions, and every finding with its screenshot. Confirm or dismiss the
@@ -42,7 +43,8 @@ writes `handmatig.json` next to the scan and makes `rapport.html` and
 **3. Scanning again** keeps earlier judgements of findings that still exist,
 starts the manual questions afresh, and adds a comparison to the report. A
 failure only counts as no longer found if every page where it was found has
-been scanned reliably again.
+been scanned reliably again. Failures on pages that the previous scan did not
+cover are listed apart. For all details, use `npm run compare`.
 
 Put settings for every new client, such as your house style, in
 `klanten/standaard.json`. The logo path is relative to that folder:
@@ -71,6 +73,47 @@ in the project folder (it is ignored by Git) and add `--config config.json`:
 
 `acceptSelectors` replaces the built-in list of common cookie buttons; leave
 `cookieBanner` out to keep that list.
+
+To scan only the pages you name, for example to check a repair, add `--only`:
+
+```bash
+npm run scan -- https://example.com/contact /checkout --only
+```
+
+Every named page is scanned, the first address included, whatever `maxPages`
+says. The sitemap, links and `criticalUrls` are not used. Menus and modals from
+`states` are still opened on these pages. An address of another site, a file or
+an address that performs an action is refused.
+
+### Flows: steps that belong together
+
+Every page is normally opened in a new browser window, so a cart is always
+empty. A flow takes steps in one window and scans after each of them:
+
+```json
+{
+  "flows": [{
+    "id": "bestellen",
+    "label": "Bestellen",
+    "start": "/product/regenjas",
+    "steps": [
+      { "id": "toevoegen", "label": "In winkelwagen", "click": ["#add"], "waitFor": ".cart-message" },
+      { "id": "kassa", "label": "Kassa", "click": [".cart-message a", "#checkout"], "waitFor": "#delivery" }
+    ]
+  }]
+}
+```
+
+`waitFor` is something that only becomes visible because of that step; a step
+whose `waitFor` is visible beforehand fails. When a step fails, it and the steps
+after it are reported as unreliable. Add `"viewports": ["desktop"]` when the
+phone needs other clicks, and give the phone its own flow.
+
+The scanner never fills in or submits forms, so a flow only works in shops that
+add products with a script. It clicks nothing but the configured elements, and
+refuses buttons whose text says that they place an order or start a payment,
+also in `states`. It recognises those by their text, so always let the last step
+stop before the order. A flow must stay on the scanned site. `--only` skips flows.
 
 It crawls the site, scans every page at 1280px and 390px,
 and writes one folder per scan with `scan.json` (`src/scan-model.ts`),
@@ -108,6 +151,23 @@ and a part for developers (overview, solutions, code). It gives no score, as
 that could be read as proof of compliance. The legal text
 in `src/report-texts.ts` carries the date on which it was checked: compare it
 with its sources again, and update that date, when the law or standard changes.
+
+### Compare two scans
+
+```bash
+npm run compare -- reports/client/scan-<old>/scan.json reports/client/scan-<new>/scan.json
+```
+
+This prints what was resolved, what is new and what is still open. A problem is
+only called resolved when every place it was found (page, viewport and state)
+was scanned again with success. Otherwise it is listed as not checked again,
+with the reason. After a scan with `--only`, that applies to problems that also
+occurred on other pages. Problems on pages that the old scan did not cover are
+listed apart, as they need not be new.
+
+A problem is recognised by its rule and the selector of the element. When a
+redesign renames an element, the same problem can therefore show up as resolved
+and as new.
 
 `--allow-local` permits the exact host and port of the start URL, for test
 environments only. Other private addresses and cloud metadata stay blocked.

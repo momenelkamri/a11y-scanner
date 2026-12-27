@@ -93,6 +93,25 @@ export const SHOP_STATES = [
   },
 ] as const;
 
+/**
+ * Problems that only exist with a product in the cart, so only when the steps
+ * share one browser window. The last step stops before the order button.
+ */
+export const SHOP_FLOW = {
+  id: "bestellen",
+  label: "Bestellen",
+  start: "/product/regenjas",
+  steps: [
+    { id: "toevoegen", label: "In winkelwagen", click: ["#toevoegen"], waitFor: "#toegevoegd" },
+    { id: "winkelwagen", label: "Gevulde winkelwagen", click: ["#toegevoegd a"], waitFor: "#inhoud" },
+    { id: "kassa", label: "Kassa", click: ["main a[href='/checkout']"], waitFor: "#bezorging" },
+  ],
+};
+export const SHOP_FLOW_FINDINGS = [
+  { path: "/winkelwagen", stepId: "winkelwagen", ruleId: "label", selector: "#kortingscode" },
+  { path: "/checkout", stepId: "kassa", ruleId: "select-name", selector: "#bezorgmoment" },
+] as const;
+
 /** Keyboard problems, which axe does not detect. */
 export const SHOP_KEYBOARD = {
   invisibleFocus: { path: "/", selector: "#geen-focus" },
@@ -195,12 +214,22 @@ function product(name: string): string {
       <img id="maattabel-afbeelding" src="${PIXEL}" width="80" height="80">
       <button id="maattabel-sluiten" type="button">Sluiten</button>
     </div>
-    <form action="/winkelwagen/toevoegen" method="post"><button type="submit">In winkelwagen</button></form>
+    <form action="/winkelwagen/toevoegen" method="post"><button id="toevoegen-formulier" type="submit">In winkelwagen zonder script</button></form>
+    <button id="toevoegen" type="button">In winkelwagen</button>
+    <p id="toegevoegd" hidden>Toegevoegd. <a href="/winkelwagen">Bekijk de winkelwagen</a></p>
     <script>
+      document.querySelector("#toevoegen").addEventListener("click", () => {
+        document.cookie = "mandje=1; path=/";
+        document.querySelector("#toegevoegd").hidden = false;
+      });
       const tabel = document.querySelector("#maattabel");
       document.querySelector("#maattabel-knop").addEventListener("click", () => { tabel.hidden = false; });
       document.querySelector("#maattabel-sluiten").addEventListener("click", () => { tabel.hidden = true; });
     </script>`);
+}
+
+function showWithCart(selector: string): string {
+  return `<script>document.querySelector("${selector}").hidden = !/\\bmandje=1\\b/.test(document.cookie);</script>`;
 }
 
 const PAGES: Record<string, string> = {
@@ -226,12 +255,14 @@ const PAGES: Record<string, string> = {
   "/winkelwagen": layout("Winkelwagen", `<h1>Winkelwagen</h1>
     <p>Regenjas, aantal: 1</p>
     <button id="minder" type="button" aria-label="Minder">${ICON}</button><button id="meer" type="button" aria-label="Meer">${ICON}</button>
-    <p><a href="/checkout">Naar de kassa</a></p>`),
+    <div id="inhoud" hidden><p>Er ligt een product in de winkelwagen.</p><input id="kortingscode"></div>
+    <p><a href="/checkout">Naar de kassa</a></p>${showWithCart("#inhoud")}`),
   "/checkout": layout("Afrekenen", `<h1>Afrekenen</h1>
     <form action="/bestellen" method="post">
       <label for="naam">Naam</label> <input id="naam" name="naam" autocomplete="volledige-naam">
+      <div id="bezorging" hidden><p>Kies wanneer we bezorgen.</p><select id="bezorgmoment"><option>Ochtend</option><option>Avond</option></select></div>
       <button id="bestellen" type="submit">Bestelling plaatsen</button>
-    </form>`),
+    </form>${showWithCart("#bezorging")}`),
   "/contact": layout("Contact", `<h1>Contact</h1>
     <h4 id="openingstijden">Openingstijden</h4>
     <p>We zijn elke werkdag bereikbaar van negen tot vijf.</p>
