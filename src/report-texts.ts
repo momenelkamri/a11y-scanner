@@ -112,6 +112,18 @@ export interface ReportTexts {
   foundOn: string;
   reference: string;
   toVerify: string;
+  reviewerNote: string;
+  dismissed: (count: number) => string;
+  comparison: string;
+  comparisonIntro: (date: string) => string;
+  resolved: string;
+  stillOpen: string;
+  added: string;
+  uncertain: string;
+  uncertainExplanation: string;
+  comparisonCaveat: string;
+  otherRules: string;
+  elements: (count: number) => string;
   axeMessage: string;
   contrast: (ratio: string, expected: string, foreground: string, background: string) => string;
   focusBehind: string;
@@ -172,10 +184,10 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     overviewColumns: ["Punt", "Ernst", "Moeite", "Plekken"],
     noFindings: "De scan heeft geen punten gevonden.",
     problems: "Gevonden problemen",
-    problemsIntro: "Dit zijn fouten tegen WCAG 2.1 niveau A of AA die de scan automatisch heeft vastgesteld. Hetzelfde probleem op hetzelfde onderdeel telt één keer, ook als het op meerdere pagina's staat.",
+    problemsIntro: "Dit zijn fouten tegen WCAG 2.1 niveau A of AA die de scan automatisch heeft vastgesteld, of die bij de handmatige controle zijn bevestigd. Hetzelfde probleem op hetzelfde onderdeel telt één keer, ook als het op meerdere pagina's staat.",
     reviews: "Twijfelgevallen",
     reviewsIntro: "De scan kon hier niet vaststellen of het echt een fout is. Een mens moet dit beoordelen. Deze punten staan niet in de aantallen van de samenvatting.",
-    noReviews: "Er zijn geen twijfelgevallen gevonden.",
+    noReviews: "Er staan geen twijfelgevallen open.",
     bestPractices: "Aanbevelingen",
     bestPracticesIntro: "Deze punten maken de website prettiger in gebruik, maar zijn geen WCAG-fouten. Ze staan niet in de aantallen van de samenvatting.",
     noBestPractices: "Er zijn geen extra aanbevelingen.",
@@ -216,7 +228,7 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     methodTitle: "Zo is er gescand",
     method: [
       "Elke pagina is geopend in een echte browser en gecontroleerd met axe-core, een veelgebruikt programma voor toegankelijkheidstests. Waar dat was ingesteld, zijn ook menu's en vensters geopend.",
-      "Op het computerscherm liep de scan met de Tab-toets door de pagina. Wat daarbij opviel, staat altijd bij de twijfelgevallen.",
+      "Op het computerscherm liep de scan met de Tab-toets door de pagina. Wat daarbij opviel, staat bij de twijfelgevallen, tenzij een mens het heeft beoordeeld.",
       "De scan heeft geen formulieren verstuurd en geen bestellingen geplaatst.",
     ],
     tools: "Gebruikte versies",
@@ -252,6 +264,20 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     foundOn: "Gevonden op",
     reference: "Kenmerk",
     toVerify: "Handmatig verifiëren",
+    reviewerNote: "Toelichting",
+    dismissed: (count) => count === 1
+      ? "1 melding is met de hand beoordeeld en bleek geen probleem. Die staat niet in dit rapport."
+      : `${count} meldingen zijn met de hand beoordeeld en bleken geen probleem. Die staan niet in dit rapport.`,
+    comparison: "Vergelijking met de vorige scan",
+    comparisonIntro: (date) => `Dit is er veranderd sinds de scan van ${date}. De aantallen gaan over onderdelen met een WCAG 2.1-fout.`,
+    resolved: "Niet meer gevonden",
+    stillOpen: "Nog open",
+    added: "Nieuw gevonden",
+    uncertain: "Niet te vergelijken",
+    uncertainExplanation: "Niet te vergelijken betekent dat de pagina nu niet betrouwbaar is gescand, of dat de scan niet meer kan vaststellen of het een fout is.",
+    comparisonCaveat: "Is een onderdeel omgebouwd, dan kan hetzelfde probleem zowel bij niet meer gevonden als bij nieuw gevonden staan. Nieuw gevonden kan ook komen door een pagina die de vorige keer niet is gescand.",
+    otherRules: "De vorige scan gebruikte een andere versie van de controleregels. Ook dat kan verschil maken.",
+    elements: (count) => count === 1 ? "1 onderdeel" : `${count} onderdelen`,
     axeMessage: "Melding van axe (Engels)",
     contrast: (ratio, expected, foreground, background) =>
       `Gemeten contrast: ${ratio.replace(".", ",")}:1. Nodig: ${expected.replace(".", ",")}:1. Tekstkleur ${foreground}, achtergrond ${background}.`,
@@ -315,7 +341,7 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     overviewColumns: ["Finding", "Severity", "Effort", "Places"],
     noFindings: "The scan has no findings.",
     problems: "Problems found",
-    problemsIntro: "These are failures of WCAG 2.1 level A or AA that the scan established automatically. The same problem on the same element counts once, even if it appears on several pages.",
+    problemsIntro: "These are failures of WCAG 2.1 level A or AA that the scan established automatically, or that were confirmed in the manual check. The same problem on the same element counts once, even if it appears on several pages.",
     reviews: "Undecided results",
     reviewsIntro: "The scan could not establish whether these are real failures. A person has to assess them. They are not in the counts of the summary.",
     noReviews: "There are no undecided results.",
@@ -359,7 +385,7 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     methodTitle: "How the scan works",
     method: [
       "Every page was opened in a real browser and checked with axe-core, a widely used program for accessibility tests. Where configured, menus and windows were opened too.",
-      "On the computer screen the scan moved through the page with the Tab key. Anything it noticed is always listed under the undecided results.",
+      "On the computer screen the scan moved through the page with the Tab key. Anything it noticed is listed under the undecided results, unless a person has assessed it.",
       "The scan did not submit any forms or place any orders.",
     ],
     tools: "Versions used",
@@ -395,6 +421,20 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     foundOn: "Found on",
     reference: "Reference",
     toVerify: "Verify by hand",
+    reviewerNote: "Note",
+    dismissed: (count) => count === 1
+      ? "1 result was assessed by hand and found not to be a problem. It is not in this report."
+      : `${count} results were assessed by hand and found not to be problems. They are not in this report.`,
+    comparison: "Comparison with the previous scan",
+    comparisonIntro: (date) => `This is what changed since the scan of ${date}. The numbers are elements with a WCAG 2.1 failure.`,
+    resolved: "No longer found",
+    stillOpen: "Still open",
+    added: "Newly found",
+    uncertain: "Not comparable",
+    uncertainExplanation: "Not comparable means that the page was not scanned reliably this time, or that the scan can no longer establish whether it is a failure.",
+    comparisonCaveat: "If an element was rebuilt, the same problem can be listed both as no longer found and as newly found. A newly found problem can also be on a page that was not scanned last time.",
+    otherRules: "The previous scan used a different version of the rules. That can make a difference too.",
+    elements: (count) => count === 1 ? "1 element" : `${count} elements`,
     axeMessage: "Message from axe",
     contrast: (ratio, expected, foreground, background) =>
       `Measured contrast: ${ratio}:1. Required: ${expected}:1. Text colour ${foreground}, background ${background}.`,

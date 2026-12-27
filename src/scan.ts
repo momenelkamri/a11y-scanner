@@ -249,6 +249,44 @@ function describeRun(run: PageRun): string {
     `best practices: ${best}, vooruitblik WCAG 2.2: ${next}`;
 }
 
+export interface SavedScan {
+  scan: SiteScan;
+  scanPath: string;
+  folder: string;
+}
+
+/** Scans a site and saves the result in its own folder, showing the progress. */
+export async function runScan(target: URL, config: ScanConfig, policy: UrlPolicy, directory: string): Promise<SavedScan> {
+  const folder = scanFolder(directory, new Date());
+  if (await exists(folder)) {
+    throw new Error(`${folder} bestaat al.`);
+  }
+  let scan: SiteScan;
+  try {
+    scan = await scanSite(target.toString(), config, {
+      policy,
+      screenshotDirectory: join(folder, SCREENSHOT_FOLDER),
+      onPage: (page) => console.log(`${page.url}\n${page.runs.map((run) => `  ${describeRun(run)}`).join("\n")}`),
+    });
+  } catch (error) {
+    // Only this scan's own folder, which holds nothing but its screenshots.
+    await rm(folder, { recursive: true, force: true });
+    throw error;
+  }
+  const scanPath = await writeSiteScan(scan, folder);
+  console.log(`\nResultaat: ${scanPath}`);
+  console.log(`${scan.pages.length} pagina's gescand, ${scan.issues.length} unieke bevindingen.`);
+
+  if (!hasReliablePage(scan)) {
+    throw new Error("Geen enkele pagina is betrouwbaar gescand. Er is daarom geen rapport gemaakt.");
+  }
+  return { scan, scanPath, folder };
+}
+
+export function hasReliablePage(scan: SiteScan): boolean {
+  return scan.pages.some(({ runs }) => runs.some(({ status }) => status === "ok"));
+}
+
 export async function main(args: string[]): Promise<void> {
   let parsed;
   try {
@@ -286,29 +324,7 @@ export async function main(args: string[]): Promise<void> {
   const policy = values["allow-local"] ? allowLocalTarget(positionals[0]) : PUBLIC_ONLY;
   const target = parsePublicHttpUrl(positionals[0], policy);
   const directory = values.out ?? resolve("reports", target.hostname.replace(/[^a-z0-9.-]+/gi, "-"));
-  const folder = scanFolder(directory, new Date());
-  if (await exists(folder)) {
-    throw new Error(`${folder} bestaat al.`);
-  }
-  let scan: SiteScan;
-  try {
-    scan = await scanSite(target.toString(), config, {
-      policy,
-      screenshotDirectory: join(folder, SCREENSHOT_FOLDER),
-      onPage: (page) => console.log(`${page.url}\n${page.runs.map((run) => `  ${describeRun(run)}`).join("\n")}`),
-    });
-  } catch (error) {
-    // Only this scan's own folder, which holds nothing but its screenshots.
-    await rm(folder, { recursive: true, force: true });
-    throw error;
-  }
-  const scanPath = await writeSiteScan(scan, folder);
-  console.log(`\nResultaat: ${scanPath}`);
-  console.log(`${scan.pages.length} pagina's gescand, ${scan.issues.length} unieke bevindingen.`);
-
-  if (scan.pages.every(({ runs }) => runs.every(({ status }) => status === "unreliable"))) {
-    throw new Error("Geen enkele pagina is betrouwbaar gescand. Er is daarom geen rapport gemaakt.");
-  }
+  const { scan, scanPath, folder } = await runScan(target, config, policy, directory);
 
   for (const warning of scan.crawl.warnings) {
     console.log(`Let op: ${warning}`);

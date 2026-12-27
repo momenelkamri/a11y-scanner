@@ -44,10 +44,26 @@ export const MANUAL_CHECK_ITEMS = [
     nl: { title: "Gebruik met een schermlezer", check: "Zijn menu, productkeuze, winkelwagen en betaling te begrijpen en te bedienen met een schermlezer?" },
     en: { title: "Use with a screen reader", check: "Can the menu, product choice, cart and payment be understood and operated with a screen reader?" },
   },
+  {
+    id: "zoom",
+    criteria: ["1.4.4", "1.4.10"],
+    nl: { title: "Vergroten", check: "Is alles nog te lezen en te bedienen bij 200% en 400% zoom, zonder opzij te scrollen?" },
+    en: { title: "Zoom", check: "Can everything still be read and operated at 200% and 400% zoom, without scrolling sideways?" },
+  },
+  {
+    id: "media",
+    criteria: ["1.2.1", "1.2.2", "1.2.5"],
+    nl: { title: "Video en geluid", check: "Hebben video's ondertiteling? Is er een tekst of gesproken beschrijving voor wat alleen te zien of te horen is?" },
+    en: { title: "Video and audio", check: "Do videos have captions? Is there a text or spoken description for what can only be seen or heard?" },
+  },
 ] as const satisfies ManualCheckItem[];
 
 export const manualStatusSchema = z.enum(["not-checked", "ok", "problem", "not-applicable"]);
 export type ManualStatus = z.infer<typeof manualStatusSchema>;
+
+/** What the reviewer decided about one issue of the scan. */
+export const verdictSchema = z.enum(["confirmed", "dismissed"]);
+export type Verdict = z.infer<typeof verdictSchema>;
 
 const ITEM_IDS = MANUAL_CHECK_ITEMS.map(({ id }) => id) as [string, ...string[]];
 
@@ -65,6 +81,15 @@ const manualCheckSchema = z.strictObject({
     { message: "beschrijf het gevonden probleem", path: ["notes"] },
   )).refine(
     (items) => new Set(items.map(({ id }) => id)).size === items.length,
+    "elke id mag maar één keer voorkomen",
+  ).default([]),
+  /** Judgements of single issues, by the id that the report shows as "Kenmerk". */
+  findings: z.array(z.strictObject({
+    id: z.string().min(1),
+    verdict: verdictSchema,
+    notes: z.string().trim().default(""),
+  })).refine(
+    (findings) => new Set(findings.map(({ id }) => id)).size === findings.length,
     "elke id mag maar één keer voorkomen",
   ).default([]),
 });
@@ -86,5 +111,6 @@ export function manualCheckTemplate(language: Language): ManualCheck {
       status: "not-checked",
       notes: "",
     })),
+    findings: [],
   };
 }

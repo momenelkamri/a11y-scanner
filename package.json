@@ -8,6 +8,8 @@
     "node": ">=20"
   },
   "scripts": {
+    "opdracht": "tsx src/assignment.ts",
+    "controle": "tsx src/review-server.ts",
     "scan": "tsx src/scan.ts",
     "report": "tsx src/site-report.ts",
     "scan:a11y": "tsx src/index.ts",

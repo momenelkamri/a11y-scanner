@@ -56,6 +56,8 @@ const stateSchema = z.strictObject({
 
 export const configSchema = z.strictObject({
   language: z.enum(["nl", "en"]).default("nl"),
+  /** Where an assignment starts; only used by the "opdracht" command. */
+  startUrl: z.url({ protocol: /^https?$/, error: "moet een volledig http(s)-adres zijn" }).optional(),
   maxPages: z.number().int().min(1).max(500).default(25),
   criticalUrls: z.array(pageAddress).default([]),
   /** Pause between two page loads, to spare the client's server. */

@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { isCliEntry } from "./cli-entry.js";
+import { compareScans, type ScanComparison } from "./compare.js";
 import { loadConfig, type ScanConfig } from "./config.js";
 import { html } from "./html.js";
 import { MANUAL_CHECK_FILE, manualCheckTemplate, parseManualCheck, type ManualCheck } from "./manual-check.js";
@@ -18,7 +19,8 @@ const USAGE = `Gebruik: npm run report -- <scan.json> [opties]
 
   --config <bestand>  Configuratiebestand met de huisstijl (JSON)
   --lang nl|en        Taal van het rapport (standaard uit de configuratie, anders nl)
-  --manual <bestand>  Handmatige bevindingen (standaard ${MANUAL_CHECK_FILE} naast de scan)`;
+  --manual <bestand>  Handmatige bevindingen (standaard ${MANUAL_CHECK_FILE} naast de scan)
+  --previous <scan>   Eerdere scan.json om mee te vergelijken`;
 
 export const REPORT_HTML_FILE = "rapport.html";
 export const REPORT_PDF_FILE = "rapport.pdf";
@@ -36,6 +38,8 @@ export interface ReportOptions {
   /** The logo path is relative to this file. */
   configPath?: string;
   manualPath?: string;
+  /** An earlier scan of the same site, to compare with. */
+  previousScanPath?: string;
 }
 
 export interface WrittenReport {
@@ -81,7 +85,7 @@ async function readLogo(logo: string, configPath: string | undefined): Promise<s
   }
 }
 
-async function readManualCheck(
+export async function readManualCheck(
   folder: string,
   manualPath: string | undefined,
   language: Language,
@@ -119,6 +123,24 @@ async function readScreenshots(
     }
   }
   return { screenshots, missing };
+}
+
+export async function readScan(path: string): Promise<SiteScan> {
+  return parseSiteScan(await readText(path, "Scanbestand"), `Scanbestand ${path}`);
+}
+
+async function comparePrevious(
+  path: string,
+  scan: SiteScan,
+  manual: ManualCheck,
+  language: Language,
+): Promise<ScanComparison> {
+  const previous = await readScan(path);
+  const previousManual = await readManualCheck(dirname(resolve(path)), undefined, language);
+  return compareScans(
+    { scan: previous, verdicts: previousManual.findings },
+    { scan, verdicts: manual.findings },
+  );
 }
 
 /** Puts an empty checklist next to the scan, unless there already is one. */
@@ -162,16 +184,20 @@ export async function renderPdf(content: string, title: string): Promise<Buffer>
 export async function writeReport(scanPath: string, options: ReportOptions): Promise<WrittenReport> {
   const { config } = options;
   const folder = dirname(resolve(scanPath));
-  const scan = parseSiteScan(await readText(scanPath, "Scanbestand"), `Scanbestand ${scanPath}`);
+  const scan = await readScan(scanPath);
   const manual = await readManualCheck(folder, options.manualPath, config.language);
   const { screenshots, missing } = await readScreenshots(scan, folder);
-  const model = buildReportModel(scan, config.language);
+  const model = buildReportModel(scan, config.language, manual.findings);
+  const comparison = options.previousScanPath === undefined
+    ? undefined
+    : await comparePrevious(options.previousScanPath, scan, manual, config.language);
   const { logo, ...branding } = config.report;
   const input: ReportInput = {
     model,
     manual,
     branding: { ...branding, ...(logo === undefined ? {} : { logo: await readLogo(logo, options.configPath) }) },
     screenshots,
+    comparison,
   };
 
   const content = renderReportHtml(input);
@@ -214,6 +240,7 @@ export async function main(args: string[]): Promise<void> {
         config: { type: "string" },
         lang: { type: "string" },
         manual: { type: "string" },
+        previous: { type: "string" },
         help: { type: "boolean", default: false },
       },
     });
@@ -232,7 +259,7 @@ export async function main(args: string[]): Promise<void> {
   if (values.lang !== undefined) {
     config.language = parseLanguage(values.lang);
   }
-  printReport(await writeReport(positionals[0], { config, configPath: values.config, manualPath: values.manual }));
+  printReport(await writeReport(positionals[0], { config, configPath: values.config, manualPath: values.manual, previousScanPath: values.previous }));
 }
 
 if (isCliEntry(import.meta.url, process.argv[1])) {

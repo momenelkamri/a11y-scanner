@@ -453,3 +453,20 @@ export function ruleText(
 function translate(code: string, language: Language): string {
   return code.replace(/\[([^[\]|]*)\|([^[\]|]*)\]/g, (_match, nl: string, en: string) => language === "nl" ? nl : en);
 }
+
+/** For keyboard findings that a person confirmed: the texts above still express doubt. */
+const CONFIRMED_TEXTS: Record<string, Record<Language, RuleText>> = {
+  [FOCUS_VISIBLE_RULE]: {
+    nl: { title: "Toetsenbordfocus niet zichtbaar", explanation: "Wie met het toetsenbord werkt, kan hier niet zien welk onderdeel actief is.", fix: "Voeg een duidelijke focusstijl toe met :focus-visible." },
+    en: { title: "Keyboard focus not visible", explanation: "People who use a keyboard cannot see which element is active here.", fix: "Add a clear focus style with :focus-visible." },
+  },
+  [FOCUS_TRAP_RULE]: {
+    nl: { title: "Toetsenbord loopt vast", explanation: "Met de Tab-toets is dit onderdeel niet te verlaten. Wie geen muis gebruikt, kan de rest van de pagina niet bereiken.", fix: "Onderschep de Tab-toets niet, behalve in een geopende modal die met Escape te sluiten is." },
+    en: { title: "Keyboard gets stuck", explanation: "The Tab key cannot leave this element. People who do not use a mouse cannot reach the rest of the page.", fix: "Do not intercept the Tab key, except in an open modal that closes with Escape." },
+  },
+};
+
+/** The text for an established failure. */
+export function failureText(ruleId: string, language: Language): RuleText | undefined {
+  return CONFIRMED_TEXTS[ruleId]?.[language] ?? ruleText(ruleId, language);
+}

@@ -1,4 +1,5 @@
-import { ruleText, type CodeExample, type Effort, type Language, type RuleText } from "./rule-texts.js";
+import type { ManualCheck } from "./manual-check.js";
+import { failureText, ruleText, type CodeExample, type Effort, type Language, type RuleText } from "./rule-texts.js";
 import type { Finding, Impact, Issue, PageRun, SiteScan, WcagCriterion } from "./scan-model.js";
 
 /** All issues of one rule: one explanation, with every element it applies to. */
@@ -37,6 +38,10 @@ export interface ReportModel {
   scannedPages: number;
   unreliableRuns: UnreliableRun[];
   missingTexts: string[];
+  /** Issues left out because the reviewer found they are not a problem. */
+  dismissed: number;
+  /** What the reviewer wrote about an issue, by issue id. */
+  notes: ReadonlyMap<string, string>;
 }
 
 export const IMPACTS: Impact[] = ["critical", "serious", "moderate", "minor"];
@@ -91,7 +96,8 @@ function groupIssues(issues: Issue[], findings: ReadonlyMap<string, Finding>, la
     const [first] = members;
     const finding = findings.get(first.ruleId);
     const known = ruleText(first.ruleId, language);
-    const { title, explanation, fix } = known ?? FALLBACK[language](finding?.help ?? first.ruleId);
+    const text = first.outcome === "fail" ? failureText(first.ruleId, language) : known;
+    const { title, explanation, fix } = text ?? FALLBACK[language](finding?.help ?? first.ruleId);
     // A rule that could not decide must not read as an established failure.
     const isDoubt = first.outcome === "review" && first.source === "axe";
     const helpUrl = finding?.helpUrl;
@@ -127,7 +133,24 @@ export function planRepairs(failures: RuleGroup[]): Record<Phase, RuleGroup[]> {
   return { now: select("now"), next: select("next"), later: select("later") };
 }
 
-export function buildReportModel(scan: SiteScan, language: Language): ReportModel {
+/**
+ * Applies the judgement of the reviewer: a dismissed issue disappears, and a
+ * confirmed one is no longer in doubt.
+ */
+export function applyVerdicts(issues: Issue[], verdicts: ManualCheck["findings"]): Issue[] {
+  const byId = new Map(verdicts.map(({ id, verdict }) => [id, verdict]));
+  return issues.flatMap((issue) => {
+    const verdict = byId.get(issue.id);
+    return verdict === "dismissed" ? [] : [verdict === "confirmed" ? { ...issue, outcome: "fail" as const } : issue];
+  });
+}
+
+export function buildReportModel(
+  scan: SiteScan,
+  language: Language,
+  verdicts: ManualCheck["findings"] = [],
+): ReportModel {
+  const issues = applyVerdicts(scan.issues, verdicts);
   const findings = new Map<string, Finding>();
   const unreliableRuns: UnreliableRun[] = [];
   for (const page of scan.pages) {
@@ -142,7 +165,7 @@ export function buildReportModel(scan: SiteScan, language: Language): ReportMode
     }
   }
   const select = (test: (issue: Issue) => boolean): RuleGroup[] =>
-    groupIssues(scan.issues.filter(test), findings, language);
+    groupIssues(issues.filter(test), findings, language);
   const failures = select(({ norm, outcome }) => norm === "wcag21" && outcome === "fail");
   const reviews = select(({ norm, outcome }) => norm === "wcag21" && outcome === "review");
   const bestPractices = select(({ norm }) => norm === "best-practice");
@@ -160,6 +183,8 @@ export function buildReportModel(scan: SiteScan, language: Language): ReportMode
     missingTexts: [...new Set([...failures, ...reviews, ...bestPractices, ...wcag22]
       .filter(({ isFallback }) => isFallback)
       .map(({ ruleId }) => ruleId))].sort(),
+    dismissed: scan.issues.length - issues.length,
+    notes: new Map(verdicts.filter(({ notes }) => notes !== "").map(({ id, notes }) => [id, notes])),
   };
 }
 

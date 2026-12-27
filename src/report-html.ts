@@ -1,8 +1,10 @@
+import type { ScanComparison } from "./compare.js";
 import { html, type HtmlValue, SafeHtml } from "./html.js";
 import { FOCUS_VISIBLE_RULE } from "./keyboard-check.js";
 import { MANUAL_CHECK_ITEMS, type ManualCheck } from "./manual-check.js";
 import { countByImpact, planRepairs, readContrast, readContrastObstacle, type Phase, type ReportModel, type RuleGroup } from "./report-model.js";
 import { REPORT_TEXTS, WCAG_SOURCE, formatDate, type ReportTexts } from "./report-texts.js";
+import { failureText } from "./rule-texts.js";
 import type { Impact, Issue, PageRun } from "./scan-model.js";
 
 const TOP_PRIORITIES = 5;
@@ -28,6 +30,8 @@ export interface ReportInput {
   branding: ReportBranding;
   /** Screenshots as data: addresses, by issue id. */
   screenshots: ReadonlyMap<string, string>;
+  /** What changed since an earlier scan, if there is one. */
+  comparison?: ScanComparison;
 }
 
 type Rgb = [number, number, number];
@@ -207,6 +211,7 @@ ${screenshot === undefined
     ? html`<p class="soft">${t.noScreenshot}</p>`
     : html`<img src="${screenshot}" alt="${t.screenshotAlt}">`}
 <div>${measurement(issue, t)}
+${input.model.notes.has(issue.id) && html`<p><strong>${t.reviewerNote}:</strong> ${input.model.notes.get(issue.id)}</p>`}
 <p><strong>${t.foundOn}</strong></p>${occurrenceList(issue, input.model, t)}
 <p class="soft small">${t.reference}: ${issue.id}</p></div></div>
 <p><strong>${t.element}</strong></p><div class="snippet"><pre><code>${shorten(issue.occurrences[0].node.html)}</code></pre></div>
@@ -275,10 +280,29 @@ ${failures.length > 0 && html`<ul class="figures">${countByImpact(failures).map(
     html`<li><strong>${count}</strong> ${impactBadge(impact, t)}</li>`)}</ul>`}
 <ul>${scannedPages > 0 && html`<li>${t.pagesScanned(scannedPages)}</li>`}
 ${reviewCount > 0 && html`<li>${t.alsoReviews(reviewCount)} ${link("#reviews", t.reviews)}.</li>`}
+${model.dismissed > 0 && html`<li>${t.dismissed(model.dismissed)}</li>`}
 ${manualProblems > 0 && html`<li><strong>${t.manualProblems(manualProblems)}</strong> ${link("#manual", t.manual)}.</li>`}
 ${manualOpen > 0 && html`<li>${t.manualOpen(manualOpen)} ${link("#manual", t.manual)}.</li>`}</ul>
 ${unreliableRuns.length > 0 && html`<p class="notice">${t.unreliableNotice(unreliablePages)} ${link("#unreliable", t.unreliableTitle)}.</p>`}
 <p class="soft">${t.caveat} ${link("#disclaimer", t.disclaimerTitle)}.</p>`;
+}
+
+function renderComparison({ comparison, model }: ReportInput, t: ReportTexts): HtmlValue {
+  if (comparison === undefined) {
+    return undefined;
+  }
+  const { resolved, open, added, uncertain, previousDate, sameRules } = comparison;
+  const list = (title: string, issues: Issue[]): HtmlValue => {
+    const counts = new Map<string, number>();
+    issues.forEach(({ ruleId }) => counts.set(ruleId, (counts.get(ruleId) ?? 0) + 1));
+    return issues.length > 0 && html`<h4>${title}</h4><ul>${[...counts].map(([ruleId, count]) =>
+      html`<li>${failureText(ruleId, model.language)?.title ?? ruleId} <span class="soft">(${t.elements(count)})</span></li>`)}</ul>`;
+  };
+  return html`<h3 id="comparison">${t.comparison}</h3><p>${t.comparisonIntro(formatDate(previousDate, model.language))}</p>
+<ul class="figures"><li><strong>${resolved.length}</strong> ${t.resolved}</li><li><strong>${open.length}</strong> ${t.stillOpen}</li><li><strong>${added.length}</strong> ${t.added}</li>${uncertain.length > 0 && html`<li><strong>${uncertain.length}</strong> ${t.uncertain}</li>`}</ul>
+${list(t.resolved, resolved)}${list(t.added, added)}${list(t.uncertain, uncertain)}
+${uncertain.length > 0 && html`<p>${t.uncertainExplanation}</p>`}
+<p class="soft small">${t.comparisonCaveat}${!sameRules && ` ${t.otherRules}`}</p>`;
 }
 
 /** For readers who decide: no code, and links to the details for developers. */
@@ -287,6 +311,7 @@ function renderSummary(input: ReportInput, t: ReportTexts): SafeHtml {
   const top = failures.slice(0, TOP_PRIORITIES);
   const plan = planRepairs(failures);
   return html`${renderConclusion(input, t)}
+${renderComparison(input, t)}
 ${failures.length > 0 && html`<h3 id="priorities">${t.priorities}</h3><p>${t.prioritiesIntro(top.length, failures.length)}</p>
 <table class="priorities"><thead><tr>${t.priorityColumns.map((name) => html`<th scope="col">${name}</th>`)}</tr></thead><tbody>${top.map((group) =>
     html`<tr><th scope="row">${link(`#${groupId(group)}`, group.text.title)}<br><span class="question soft small">${t.onPages(group.pageUrls.length, scannedPages)}</span></th><td>${group.text.explanation}</td><td><span class="cell-label">${t.priorityColumns[2]}: </span>${impactBadge(group.impact, t)}</td><td><span class="cell-label">${t.priorityColumns[3]}: </span>${t.effort[group.effort ?? "unknown"]}</td></tr>`)}</tbody></table>
@@ -390,6 +415,7 @@ export function renderReportHtml(input: ReportInput): string {
   const groups = (list: RuleGroup[], intro: string, none: string): HtmlValue =>
     list.length === 0 ? html`<p>${none}</p>` : [html`<p>${intro}</p>`, list.map((group) => renderGroup(group, input, t))];
   const subjects: [id: string, title: string][] = [
+    ...(input.comparison === undefined ? [] : [["comparison", t.comparison]] satisfies [string, string][]),
     ...(model.failures.length === 0 ? [] : [["priorities", t.priorities], ["plan", t.plan]] satisfies [string, string][]),
     ["eaa", t.eaaTitle],
   ];
