@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { after, before } from "node:test";
-import { SHOP_KEYBOARD, SHOP_PAGES, SHOP_STATES, SHOP_UNRELIABLE, startShop, type ShopServer } from "./fixtures/shop.js";
-import { scanPage, scanState, type PageScanOptions } from "./page-scanner.js";
+import { SHOP_FLOW, SHOP_KEYBOARD, SHOP_PAGES, SHOP_STATES, SHOP_UNRELIABLE, startShop, type ShopServer } from "./fixtures/shop.js";
+import { scanFlow, scanPage, scanState, type PageScanOptions } from "./page-scanner.js";
 import { pageRunSchema, type PageRun, type Viewport } from "./scan-model.js";
 import { VIEWPORTS, startScanSession, type ScanSession } from "./scan-session.js";
 import { PUBLIC_ONLY, allowLocalTarget } from "./url-security.js";
@@ -133,6 +133,31 @@ test("opens menus and modals and scans them as separate states", async () => {
   assert.deepEqual(shop.writes, []);
 });
 
+test("ends a flow that fails, without counting the later steps as scanned", async () => {
+  const [add, cart, checkout] = SHOP_FLOW.steps;
+  const cases: { steps: typeof SHOP_FLOW.steps; start?: string; expected: string[]; message: RegExp }[] = [
+    { steps: [add, { ...cart, click: ["#bestaat-niet"] }, checkout], expected: ["ok", "state-failed", "state-failed"], message: /#bestaat-niet is niet gevonden/ },
+    { steps: [{ ...add, click: ["#toevoegen-formulier"] }], expected: ["state-failed"], message: /De scanner verstuurt geen formulieren/ },
+    { steps: [{ ...add, waitFor: "h1" }], expected: ["state-failed"], message: /was al zichtbaar vóór het klikken/ },
+    { steps: [add, cart, checkout, { id: "besteld", label: "Besteld", click: ["#bestellen"], waitFor: "#klaar" }],
+      expected: ["ok", "ok", "ok", "state-failed"], message: /"Bestelling plaatsen"\) lijkt een bestelling te plaatsen/ },
+    { steps: [{ ...add, click: ["a[href*='extern']"] }], start: "/", expected: ["state-failed"], message: /andere site|geblokkeerd/ },
+    { steps: [add, cart], start: "/storing", expected: ["error-page", "state-failed"], message: /HTTP 500/ },
+    { steps: [{ ...add, click: ["#toevoegen"], waitFor: "!!" }], expected: ["state-failed"], message: /geen geldige selector/ },
+  ];
+  await inParallel(cases, async ({ steps, start = SHOP_FLOW.start, expected, message }) => {
+    const results = await scanFlow(session, shop.origin + start, VIEWPORTS[0], { ...SHOP_FLOW, start, steps }, { ...OPTIONS, navigationTimeoutMs: 5_000 }, {
+      pauseMs: 0,
+      isOnSite: (url) => url.startsWith(shop.origin),
+    });
+    assert.deepEqual(results.map(({ run }) => run.status === "unreliable" ? run.reason : run.status), expected, String(message));
+    const failed = results.map(({ run }) => run).find(({ status }) => status === "unreliable");
+    assert.match(failed?.status === "unreliable" ? failed.detail : "", message);
+    results.forEach(({ run }) => assert.deepEqual(pageRunSchema.parse(run), run));
+  });
+  assert.deepEqual(shop.writes, []);
+});
+
 test("runs the keyboard check on desktop in the default state only", async () => {
   const withKeyboard = { ...OPTIONS, keyboard: { enabled: true, maxTabStops: 60 } };
   const { path, selector } = SHOP_KEYBOARD.invisibleFocus;
@@ -157,6 +182,9 @@ test("handles unusual pages through the real, guarded route", async (t) => {
     "/doel": `<main><h1>Doel</h1>${text}</main>`,
     "/verstuurt": `<main><h1>Formulier</h1>${text}</main><form method="post" action="/doel"></form>
       <script>document.forms[0].submit();</script>`,
+    "/verstuurt-nieuw-venster": `<main><h1>Formulier</h1>${text}<button id="open" type="button">Open</button></main>
+      <form method="post" action="/doel" target="_blank"></form>
+      <script>document.querySelector("#open").addEventListener("click", () => document.forms[0].submit());</script>`,
     "/prive-plaatje": `<main><h1>Plaatje</h1>${text}<img alt="Plaatje" src="http://192.168.0.1/geheim.png"></main>`,
   };
   const writes: string[] = [];
@@ -192,6 +220,11 @@ test("handles unusual pages through the real, guarded route", async (t) => {
 
   const submitting = await scan("/verstuurt");
   assert.equal(submitting.status === "unreliable" ? submitting.reason : "", "navigation-failed");
+  assert.deepEqual(writes, []);
+
+  const newWindow = { id: "open", label: "Open", click: ["#open"], waitFor: "h1" };
+  const opened = await scanState(local, `${origin}/verstuurt-nieuw-venster`, VIEWPORTS[0], newWindow, true, OPTIONS);
+  assert.match(opened?.warnings.join("\n") ?? "", /verstuurt geen formulieren/);
   assert.deepEqual(writes, []);
 
   const image = await scan("/prive-plaatje");

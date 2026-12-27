@@ -40,9 +40,15 @@ export const KNOWN_COOKIE_ACCEPT_SELECTORS = [
   ".qc-cmp2-summary-buttons button[mode=primary]",
 ];
 
+const configuredId = text.regex(/^[a-z0-9-]+$/, "mag alleen kleine letters, cijfers en streepjes bevatten");
+
+function haveUniqueIds(items: { id: string }[]): boolean {
+  return new Set(items.map(({ id }) => id)).size === items.length;
+}
+const UNIQUE_IDS = "elke id mag maar één keer voorkomen";
+
 const stateSchema = z.strictObject({
-  id: text
-    .regex(/^[a-z0-9-]+$/, "mag alleen kleine letters, cijfers en streepjes bevatten")
+  id: configuredId
     .refine((id) => id !== DEFAULT_PAGE_STATE.id, `"${DEFAULT_PAGE_STATE.id}" is gereserveerd`),
   label: text,
   /** Elements to click, in order, to reach this state. Nothing else is clicked. */
@@ -51,6 +57,24 @@ const stateSchema = z.strictObject({
   waitFor: text,
   /** Pages on which to try this state; every page when omitted. */
   pages: z.array(pageAddress).min(1).optional(),
+  viewports: z.array(viewportSchema.shape.id).min(1).optional(),
+});
+
+const flowStepSchema = z.strictObject({
+  id: configuredId,
+  label: text,
+  /** Elements to click, in order. Buttons that place an order are refused. */
+  click: z.array(text).min(1),
+  /** Element that becomes visible because of the clicks, on this or the next page. */
+  waitFor: text,
+});
+
+/** Steps in one browser window, so a cart stays filled; every step is scanned. */
+const flowSchema = z.strictObject({
+  id: configuredId,
+  label: text,
+  start: pageAddress,
+  steps: z.array(flowStepSchema).min(1).refine(haveUniqueIds, UNIQUE_IDS),
   viewports: z.array(viewportSchema.shape.id).min(1).optional(),
 });
 
@@ -81,10 +105,8 @@ export const configSchema = z.strictObject({
     /** How many elements to visit with Tab on each page. */
     maxTabStops: z.number().int().min(1).max(500).default(60),
   }).prefault({}),
-  states: z.array(stateSchema).default([]).refine(
-    (states) => new Set(states.map(({ id }) => id)).size === states.length,
-    "elke id mag maar één keer voorkomen",
-  ),
+  states: z.array(stateSchema).default([]).refine(haveUniqueIds, UNIQUE_IDS),
+  flows: z.array(flowSchema).default([]).refine(haveUniqueIds, UNIQUE_IDS),
   report: z.strictObject({
     clientName: text.optional(),
     companyName: text.optional(),
@@ -96,6 +118,7 @@ export const configSchema = z.strictObject({
 
 export type ScanConfig = z.output<typeof configSchema>;
 export type StateConfig = z.output<typeof stateSchema>;
+export type FlowConfig = z.output<typeof flowSchema>;
 
 export function parseConfig(value: unknown, source = "De configuratie"): ScanConfig {
   return parseWithSchema(configSchema, value, source);

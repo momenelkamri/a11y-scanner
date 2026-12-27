@@ -5,10 +5,10 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { isCliEntry } from "./cli-entry.js";
-import { compareScans, type ScanComparison } from "./compare.js";
 import { loadConfig, type ScanConfig } from "./config.js";
 import { html } from "./html.js";
 import { MANUAL_CHECK_FILE, manualCheckTemplate, parseManualCheck, type ManualCheck } from "./manual-check.js";
+import { compareFailures, type FailureComparison } from "./report-comparison.js";
 import { hasManualResults, renderReportHtml, reportTitle, type ReportInput } from "./report-html.js";
 import { buildReportModel } from "./report-model.js";
 import type { Language } from "./rule-texts.js";
@@ -134,10 +134,10 @@ async function comparePrevious(
   scan: SiteScan,
   manual: ManualCheck,
   language: Language,
-): Promise<ScanComparison> {
+): Promise<FailureComparison> {
   const previous = await readScan(path);
   const previousManual = await readManualCheck(dirname(resolve(path)), undefined, language);
-  return compareScans(
+  return compareFailures(
     { scan: previous, verdicts: previousManual.findings },
     { scan, verdicts: manual.findings },
   );

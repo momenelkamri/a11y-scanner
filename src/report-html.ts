@@ -1,4 +1,4 @@
-import type { ScanComparison } from "./compare.js";
+import type { FailureComparison } from "./report-comparison.js";
 import { html, type HtmlValue, SafeHtml } from "./html.js";
 import { FOCUS_VISIBLE_RULE } from "./keyboard-check.js";
 import { MANUAL_CHECK_ITEMS, type ManualCheck } from "./manual-check.js";
@@ -31,7 +31,7 @@ export interface ReportInput {
   /** Screenshots as data: addresses, by issue id. */
   screenshots: ReadonlyMap<string, string>;
   /** What changed since an earlier scan, if there is one. */
-  comparison?: ScanComparison;
+  comparison?: FailureComparison;
 }
 
 type Rgb = [number, number, number];
@@ -291,7 +291,7 @@ function renderComparison({ comparison, model }: ReportInput, t: ReportTexts): H
   if (comparison === undefined) {
     return undefined;
   }
-  const { resolved, open, added, uncertain, previousDate, sameRules } = comparison;
+  const { resolved, open, added, firstChecked, uncertain, previousDate, sameRules } = comparison;
   const list = (title: string, issues: Issue[]): HtmlValue => {
     const counts = new Map<string, number>();
     issues.forEach(({ ruleId }) => counts.set(ruleId, (counts.get(ruleId) ?? 0) + 1));
@@ -299,8 +299,8 @@ function renderComparison({ comparison, model }: ReportInput, t: ReportTexts): H
       html`<li>${failureText(ruleId, model.language)?.title ?? ruleId} <span class="soft">(${t.elements(count)})</span></li>`)}</ul>`;
   };
   return html`<h3 id="comparison">${t.comparison}</h3><p>${t.comparisonIntro(formatDate(previousDate, model.language))}</p>
-<ul class="figures"><li><strong>${resolved.length}</strong> ${t.resolved}</li><li><strong>${open.length}</strong> ${t.stillOpen}</li><li><strong>${added.length}</strong> ${t.added}</li>${uncertain.length > 0 && html`<li><strong>${uncertain.length}</strong> ${t.uncertain}</li>`}</ul>
-${list(t.resolved, resolved)}${list(t.added, added)}${list(t.uncertain, uncertain)}
+<ul class="figures"><li><strong>${resolved.length}</strong> ${t.resolved}</li><li><strong>${open.length}</strong> ${t.stillOpen}</li><li><strong>${added.length}</strong> ${t.added}</li>${firstChecked.length > 0 && html`<li><strong>${firstChecked.length}</strong> ${t.firstChecked}</li>`}${uncertain.length > 0 && html`<li><strong>${uncertain.length}</strong> ${t.uncertain}</li>`}</ul>
+${list(t.resolved, resolved)}${list(t.added, added)}${list(t.firstChecked, firstChecked)}${list(t.uncertain, uncertain)}
 ${uncertain.length > 0 && html`<p>${t.uncertainExplanation}</p>`}
 <p class="soft small">${t.comparisonCaveat}${!sameRules && ` ${t.otherRules}`}</p>`;
 }
@@ -364,14 +364,15 @@ function runSummary(runs: PageRun[], t: ReportTexts): HtmlValue {
   });
 }
 
-/** One row per page and reason, naming every screen it applies to. */
+/** One row per page, opened menu, modal or flow step and reason, naming every screen it applies to. */
 function combineRuns(model: ReportModel, t: ReportTexts): { page: string; screens: string[]; reason: string }[] {
   const rows = new Map<string, { page: string; screens: string[]; reason: string }>();
   for (const { pageUrl, run } of model.unreliableRuns) {
     // The stored detail is Dutch, so the English report only has the reason.
     const reason = model.language === "nl" ? run.detail : t.reasons[run.reason];
-    const key = `${pageUrl}\n${reason}`;
-    const row = rows.get(key) ?? { page: pageName(pageUrl), screens: [], reason };
+    const page = `${pageName(pageUrl)}${run.state.id === "default" ? "" : ` (${run.state.label})`}`;
+    const key = `${page}\n${reason}`;
+    const row = rows.get(key) ?? { page, screens: [], reason };
     row.screens.push(t.viewport[run.viewport.id]);
     rows.set(key, row);
   }
@@ -382,7 +383,7 @@ function renderPages(input: ReportInput, t: ReportTexts): SafeHtml {
   const { model } = input;
   const { scan, unreliableRuns } = model;
   const cookiePages = scan.pages.filter(({ runs }) => runs.some(({ cookieBanner }) => cookieBanner === "not-accepted")).length;
-  return html`<p>${t.pagesIntro(scan.pages.length, scan.crawl.skippedPages)}</p>
+  return html`<p>${t.pagesIntro(scan.pages.length, scan.crawl.skippedPages)}${scan.crawl.onlyNamed && ` ${t.onlyNamed}`}</p>
 ${cookiePages > 0 && html`<p class="notice">${t.cookiesNotAccepted(cookiePages)}</p>`}
 <table><thead><tr>${t.pagesColumns.map((name) => html`<th scope="col">${name}</th>`)}</tr></thead><tbody>${scan.pages.map(({ url, runs }) =>
     html`<tr><th scope="row">${pageName(url)}</th>${(["desktop", "mobile"] as const).map((id) =>

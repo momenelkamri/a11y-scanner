@@ -71,6 +71,7 @@ export interface ReportTexts {
   manualStatus: Record<ManualStatus, string>;
   pages: string;
   pagesIntro: (scanned: number, skipped: number) => string;
+  onlyNamed: string;
   pagesColumns: [string, string, string];
   pageScanned: string;
   pageUnreliable: string;
@@ -119,6 +120,7 @@ export interface ReportTexts {
   resolved: string;
   stillOpen: string;
   added: string;
+  firstChecked: string;
   uncertain: string;
   uncertainExplanation: string;
   comparisonCaveat: string;
@@ -207,6 +209,7 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     },
     pages: "Gescande pagina's",
     pagesIntro: (scanned, skipped) => `De scan bekeek ${scanned === 1 ? "1 pagina" : `${scanned} pagina's`} op een computerscherm (1280 pixels breed) en een telefoonscherm (390 pixels breed).${skipped === 0 ? "" : ` ${skipped === 1 ? "Er is nog 1 andere pagina gevonden die niet is gescand." : `Er zijn nog ${skipped} andere pagina's gevonden die niet zijn gescand.`}`}`,
+    onlyNamed: "Vooraf is gekozen welke pagina's zijn gescand. Er is niet gezocht naar andere pagina's.",
     pagesColumns: ["Pagina", "Computer", "Telefoon"],
     pageScanned: "Gescand",
     pageUnreliable: "Niet betrouwbaar",
@@ -221,13 +224,13 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
       timeout: "De pagina reageerde te traag.",
       "navigation-failed": "De pagina kon niet worden geopend.",
       "scan-failed": "De scan van de pagina is mislukt.",
-      "state-failed": "Een menu of venster kon niet worden geopend.",
+      "state-failed": "Een menu, venster of vervolgstap kon niet worden geopend.",
     },
     cookiesNotAccepted: (pages) => `Op ${pages === 1 ? "1 pagina" : `${pages} pagina's`} bleef een cookiemelding in beeld. Die kan een deel van de pagina hebben bedekt.`,
     about: "Over deze scan",
     methodTitle: "Zo is er gescand",
     method: [
-      "Elke pagina is geopend in een echte browser en gecontroleerd met axe-core, een veelgebruikt programma voor toegankelijkheidstests. Waar dat was ingesteld, zijn ook menu's en vensters geopend.",
+      "Elke pagina is geopend in een echte browser en gecontroleerd met axe-core, een veelgebruikt programma voor toegankelijkheidstests. Waar dat was ingesteld, zijn ook menu's en vensters geopend en stappen na elkaar doorlopen, zoals een product in de winkelwagen leggen.",
       "Op het computerscherm liep de scan met de Tab-toets door de pagina. Wat daarbij opviel, staat bij de twijfelgevallen, tenzij een mens het heeft beoordeeld.",
       "De scan heeft geen formulieren verstuurd en geen bestellingen geplaatst.",
     ],
@@ -273,9 +276,10 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     resolved: "Niet meer gevonden",
     stillOpen: "Nog open",
     added: "Nieuw gevonden",
+    firstChecked: "Voor het eerst gecontroleerd",
     uncertain: "Niet te vergelijken",
-    uncertainExplanation: "Niet te vergelijken betekent dat de pagina nu niet betrouwbaar is gescand, of dat de scan niet meer kan vaststellen of het een fout is.",
-    comparisonCaveat: "Is een onderdeel omgebouwd, dan kan hetzelfde probleem zowel bij niet meer gevonden als bij nieuw gevonden staan. Nieuw gevonden kan ook komen door een pagina die de vorige keer niet is gescand.",
+    uncertainExplanation: "Niet te vergelijken betekent dat niet elke plek opnieuw met succes is gescand, of dat de scan niet meer kan vaststellen of het een fout is.",
+    comparisonCaveat: "Is een onderdeel omgebouwd, dan kan hetzelfde probleem zowel bij niet meer gevonden als bij nieuw gevonden staan. Voor het eerst gecontroleerd zijn plekken die de vorige scan niet had bekeken. Die problemen hoeven dus niet nieuw te zijn.",
     otherRules: "De vorige scan gebruikte een andere versie van de controleregels. Ook dat kan verschil maken.",
     elements: (count) => count === 1 ? "1 onderdeel" : `${count} onderdelen`,
     axeMessage: "Melding van axe (Engels)",
@@ -364,6 +368,7 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     },
     pages: "Scanned pages",
     pagesIntro: (scanned, skipped) => `The scan looked at ${scanned === 1 ? "1 page" : `${scanned} pages`} on a computer screen (1280 pixels wide) and a phone screen (390 pixels wide).${skipped === 0 ? "" : ` ${skipped === 1 ? "1 other page was found but not scanned." : `${skipped} other pages were found but not scanned.`}`}`,
+    onlyNamed: "The pages to scan were chosen beforehand. The scan did not look for other pages.",
     pagesColumns: ["Page", "Computer", "Phone"],
     pageScanned: "Scanned",
     pageUnreliable: "Not reliable",
@@ -378,13 +383,13 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
       timeout: "The page responded too slowly.",
       "navigation-failed": "The page could not be opened.",
       "scan-failed": "The scan of the page failed.",
-      "state-failed": "A menu or window could not be opened.",
+      "state-failed": "A menu, window or next step could not be opened.",
     },
     cookiesNotAccepted: (pages) => `A cookie notice stayed visible on ${pages === 1 ? "1 page" : `${pages} pages`}. It may have covered part of the page.`,
     about: "About this scan",
     methodTitle: "How the scan works",
     method: [
-      "Every page was opened in a real browser and checked with axe-core, a widely used program for accessibility tests. Where configured, menus and windows were opened too.",
+      "Every page was opened in a real browser and checked with axe-core, a widely used program for accessibility tests. Where configured, menus and windows were opened too, and steps were taken one after another, such as adding a product to the cart.",
       "On the computer screen the scan moved through the page with the Tab key. Anything it noticed is listed under the undecided results, unless a person has assessed it.",
       "The scan did not submit any forms or place any orders.",
     ],
@@ -430,9 +435,10 @@ export const REPORT_TEXTS: Record<Language, ReportTexts> = {
     resolved: "No longer found",
     stillOpen: "Still open",
     added: "Newly found",
+    firstChecked: "Checked for the first time",
     uncertain: "Not comparable",
-    uncertainExplanation: "Not comparable means that the page was not scanned reliably this time, or that the scan can no longer establish whether it is a failure.",
-    comparisonCaveat: "If an element was rebuilt, the same problem can be listed both as no longer found and as newly found. A newly found problem can also be on a page that was not scanned last time.",
+    uncertainExplanation: "Not comparable means that not every place was scanned again with success, or that the scan can no longer establish whether it is a failure.",
+    comparisonCaveat: "If an element was rebuilt, the same problem can be listed both as no longer found and as newly found. Checked for the first time means places that the previous scan did not cover, so those problems need not be new.",
     otherRules: "The previous scan used a different version of the rules. That can make a difference too.",
     elements: (count) => count === 1 ? "1 element" : `${count} elements`,
     axeMessage: "Message from axe",
