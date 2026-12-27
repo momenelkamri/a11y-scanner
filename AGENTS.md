@@ -13,6 +13,8 @@ npm install
 npx playwright install chromium
 ```
 
+- `npm run opdracht -- example.com` sets up or rescans a client in `klanten/` (`assignment.ts`, `site-inspection.ts`, `compare.ts`).
+- `npm run controle -- example.com` serves the manual check form (`review-server.ts`, `review-form.ts`).
 - `npm run scan:a11y -- https://example.com` scans a public HTTP(S) page.
 - `npm run analyze:a11y -- reports/<page>/<scan>.json` analyzes an existing scan.
 - `npm run report:a11y -- reports/<page>/<scan>.json` generates its HTML report.

@@ -1,6 +1,8 @@
 # Accessibility Scanner
 
-A TypeScript CLI that scans one public HTTP(S) page with Playwright and axe-core. It detects only issues that automated testing can find; it is not a complete WCAG compliance checker.
+A TypeScript CLI that scans a website with Playwright and axe-core and makes a
+Dutch or English report for the client. It detects only issues that automated
+testing can find; it is not a complete WCAG compliance checker.
 
 ## Setup
 
@@ -10,6 +12,117 @@ npx playwright install chromium
 ```
 
 This project intentionally pins Playwright and Playwright Core to 1.62.1 because it is the last release line that supports Ubuntu 20.04. Upgrade the operating system before upgrading Playwright past 1.62.
+
+## From assignment to report
+
+```bash
+npm run opdracht -- shop.nl --klant "Shop"   # 1. set up the client, scan, make a first report
+npm run controle -- shop.nl                  # 2. fill in the manual check in a form
+npm run opdracht -- shop.nl                  # 3. later: scan again and compare
+```
+
+**1. `opdracht`** first takes a short look at the site: does it open, does the
+cookie banner go away, and where are the category, product, cart, checkout,
+account, search, contact and accessibility statement pages? It recognizes pages
+by their address, so check the list it prints. What it finds is saved in
+`klanten/<site>/config.json` and then the full scan runs. If the cookie banner
+stays, it stops before the long scan and says what to add. Use `--voorbereiden`
+to only create the settings, for example to add a menu or modal under `states`.
+
+The cart is scanned empty, because the scanner never adds products or submits
+forms. Test a filled cart and the checkout by hand in step 2.
+
+**2. `controle`** serves a form on this computer only. It has the manual
+questions, and every finding with its screenshot. Confirm or dismiss the
+undecided results: a confirmed one counts as a failure in the report, a
+dismissed one is left out, and the report says how many were left out. Saving
+writes `handmatig.json` next to the scan and makes `rapport.html` and
+`rapport.pdf` again.
+
+**3. Scanning again** keeps earlier judgements of findings that still exist,
+starts the manual questions afresh, and adds a comparison to the report. A
+failure only counts as no longer found if every page where it was found has
+been scanned reliably again.
+
+Put settings for every new client, such as your house style, in
+`klanten/standaard.json`. The logo path is relative to that folder:
+
+```json
+{ "report": { "companyName": "Agency", "logo": "logo.svg", "color": "#0f766e" } }
+```
+
+The `klanten` folder is ignored by Git, so make your own backup of it.
+
+## Separate scan and report commands
+
+```bash
+npm run scan -- https://example.com --out reports/client
+```
+
+This uses the default settings. For your own settings, create a `config.json`
+in the project folder (it is ignored by Git) and add `--config config.json`:
+
+```json
+{
+  "cookieBanner": { "acceptSelectors": [".accept-cookies"] },
+  "report": { "clientName": "Shop" }
+}
+```
+
+`acceptSelectors` replaces the built-in list of common cookie buttons; leave
+`cookieBanner` out to keep that list.
+
+It crawls the site, scans every page at 1280px and 390px,
+and writes one folder per scan with `scan.json` (`src/scan-model.ts`),
+`screenshots/`, `handmatig.json`, `rapport.html` and `rapport.pdf`. WCAG 2.1
+failures, WCAG 2.2 results, best practices and undecided results are kept
+apart. A page that is empty, blocked by a bot check, an error page or too slow
+is stored as `unreliable`, without findings, so it never counts as clean. All
+settings and their defaults are in `src/config.ts`; invalid settings are
+reported by name.
+
+### Report
+
+```bash
+npm run report -- reports/client/scan-<time>/scan.json --config config.json --lang nl
+```
+
+This makes the report again without a new scan and replaces the earlier
+`rapport.html` and `rapport.pdf`. The house style comes from the configuration;
+the logo path is relative to that file:
+
+```json
+{ "report": { "clientName": "Shop", "companyName": "Agency", "logo": "logo.svg", "color": "#0f766e" } }
+```
+
+A colour that is too light for readable text is darkened. Record the manual
+check in `handmatig.json`, next to the scan, and make the report again. Each
+item has a `status` (`not-checked`, `ok`, `problem` or `not-applicable`) and
+`notes`, which are required for a problem. `--manual <file>` reads another file,
+and `--previous <scan.json>` adds a comparison with an earlier scan.
+
+Explanations and code examples are fixed texts per rule in `src/rule-texts.ts`.
+A rule without one gets a general text, and the command names it. The report
+has a part for the organisation (conclusion, counts per severity, priorities)
+and a part for developers (overview, solutions, code). It gives no score, as
+that could be read as proof of compliance. The legal text
+in `src/report-texts.ts` carries the date on which it was checked: compare it
+with its sources again, and update that date, when the law or standard changes.
+
+`--allow-local` permits the exact host and port of the start URL, for test
+environments only. Other private addresses and cloud metadata stay blocked.
+To try it locally:
+
+```bash
+npm run testsite -- --no-cookies   # serves the test shop on http://127.0.0.1:4173
+npm run scan -- http://127.0.0.1:4173/producten --allow-local
+```
+
+Without `--no-cookies` the shop shows a cookie wall. Configure
+`"cookieBanner": { "acceptSelectors": ["#cookies-accepteren"] }` to accept it;
+otherwise those pages are correctly reported as unreliable.
+
+The commands below are the older version for a single page. They still work.
 
 ## Scan a page
 

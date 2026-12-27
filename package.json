@@ -8,10 +8,15 @@
     "node": ">=20"
   },
   "scripts": {
+    "opdracht": "tsx src/assignment.ts",
+    "controle": "tsx src/review-server.ts",
+    "scan": "tsx src/scan.ts",
+    "report": "tsx src/site-report.ts",
     "scan:a11y": "tsx src/index.ts",
     "analyze:a11y": "tsx src/analyze.ts",
     "report:a11y": "tsx src/report.ts",
     "validate:a11y": "tsx src/validate.ts",
+    "testsite": "tsx src/fixtures/shop.ts",
     "test": "find src -type f -name '*.test.ts' -print0 | xargs -0 tsx --test",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters"
