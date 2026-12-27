@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MANUAL_CHECK_ITEMS, contradictions, manualCheckTemplate, parseManualCheck } from "./manual-check.js";
+import { MANUAL_CHECK_ITEMS, correctionNotices, manualCheckTemplate, manualResults, parseManualCheck } from "./manual-check.js";
 
 const parse = (value: unknown) => parseManualCheck(JSON.stringify(value), "handmatig.json");
 
@@ -21,14 +21,23 @@ test("explains mistakes in a filled-in checklist", () => {
   assert.throws(() => parse({ checkedOn: "22-12-2026" }), /checkedOn/);
 });
 
-test("points out an approved question that a confirmed finding contradicts", () => {
+test("lets a confirmed finding outweigh an answer that denies the problem", () => {
   const issues = [{ id: "video-caption-1", criteria: [{ id: "1.2.2", level: "A" as const }] }];
-  const check = (status: string, verdict: string) => contradictions(parseManualCheck(JSON.stringify({
-    items: [{ id: "media", status, notes: "x" }, { id: "zoom", status: "ok" }],
-    findings: [{ id: "video-caption-1", verdict }],
-  }), "test"), issues);
-  assert.equal(check("ok", "confirmed").length, 1);
-  assert.match(check("ok", "confirmed")[0], /Video en geluid/);
-  assert.deepEqual(check("problem", "confirmed"), []);
-  assert.deepEqual(check("ok", "dismissed"), []);
+  const check = (status: string, verdict: string) => {
+    const manual = parse({ items: [{ id: "media", status, notes: "x" }, { id: "zoom", status: "ok" }], findings: [{ id: "video-caption-1", verdict }] });
+    const results = manualResults(manual, issues);
+    assert.equal(results.find(({ item }) => item.id === "zoom")?.status, "ok");
+    return { status: results.find(({ item }) => item.id === "media")?.status, notices: correctionNotices(manual, issues).length };
+  };
+  assert.deepEqual(check("ok", "confirmed"), { status: "problem", notices: 1 });
+  assert.deepEqual(check("not-applicable", "confirmed"), { status: "problem", notices: 1 });
+  assert.deepEqual(check("problem", "confirmed"), { status: "problem", notices: 0 });
+  assert.deepEqual(check("not-checked", "confirmed"), { status: "not-checked", notices: 0 });
+  assert.deepEqual(check("ok", "dismissed"), { status: "ok", notices: 0 });
+});
+
+test("accepts a problem without notes when a finding is confirmed", () => {
+  const items = [{ id: "media", status: "problem" }];
+  assert.equal(parse({ items, findings: [{ id: "a", verdict: "confirmed" }] }).items[0].status, "problem");
+  assert.throws(() => parse({ items, findings: [{ id: "a", verdict: "dismissed" }] }), /beschrijf het gevonden probleem/);
 });
