@@ -10,8 +10,8 @@ export const FOCUS_TRAP_RULE = "keyboard-focus-trap";
 
 /** Margin around an element in which a focus indicator may appear. */
 const FOCUS_MARGIN_PX = 6;
-/** Iframes keep the focus while it moves inside them. */
-const MAX_FRAME_REPEATS = 30;
+/** Iframes and media players keep the focus while it moves through their own controls. */
+const MAX_INNER_REPEATS = 30;
 
 interface ActiveElement {
   kind: "none" | "element";
@@ -20,6 +20,8 @@ interface ActiveElement {
   description: string;
   rect: { x: number; y: number; width: number; height: number } | null;
   isFrame: boolean;
+  /** Focus can move inside this element without the page noticing. */
+  hasInnerStops: boolean;
 }
 
 /**
@@ -42,11 +44,11 @@ export async function checkKeyboard(
   const invisible: FindingNode[] = [];
   const seen = new Set<string>();
   let previous: string | undefined;
-  let frameRepeats = 0;
+  let innerRepeats = 0;
   let ending: KeyboardLog["ending"] = "limit";
   let trap: FindingNode | undefined;
 
-  for (let press = 0; press < options.maxTabStops + MAX_FRAME_REPEATS; press += 1) {
+  for (let press = 0; press < options.maxTabStops + MAX_INNER_REPEATS; press += 1) {
     if (stops.length >= options.maxTabStops) {
       break;
     }
@@ -63,15 +65,15 @@ export async function checkKeyboard(
 
     const key = JSON.stringify(active.target);
     if (key === previous) {
-      if (active.isFrame && frameRepeats < MAX_FRAME_REPEATS) {
-        frameRepeats += 1;
+      if (active.hasInnerStops && innerRepeats < MAX_INNER_REPEATS) {
+        innerRepeats += 1;
         continue;
       }
       ending = "trap";
       trap = toNode(active, "Na het indrukken van Tab bleef de focus op dit element staan.");
       break;
     }
-    frameRepeats = 0;
+    innerRepeats = 0;
     if (seen.has(key)) {
       ending = "trap";
       trap = toNode(active, "De focus ging rond in een groep elementen en bereikte de rest van de pagina niet.");
@@ -178,7 +180,7 @@ async function describeActiveElement(page: Page): Promise<ActiveElement> {
     }
     const focused = chain.at(-1);
     if (focused === undefined) {
-      return { kind: "none" as const, target: ["body"], html: "", description: "", rect: null, isFrame: false };
+      return { kind: "none" as const, target: ["body"], html: "", description: "", rect: null, isFrame: false, hasInnerStops: false };
     }
 
     const selectors = chain.map((element) => {
@@ -211,7 +213,8 @@ async function describeActiveElement(page: Page): Promise<ActiveElement> {
       html: opening.length > 300 ? `${opening.slice(0, 297)}...` : opening,
       description: `${focused.localName}${label.trim() === "" ? "" : `: ${label.replace(/\s+/g, " ").trim().slice(0, 80)}`}`,
       rect: box.width > 0 && box.height > 0 ? { x: box.x, y: box.y, width: box.width, height: box.height } : null,
-      isFrame: focused.localName === "iframe" || focused.localName === "frame",
+      isFrame: focused.matches("iframe, frame"),
+      hasInnerStops: focused.matches("iframe, frame, video[controls], audio[controls]"),
     };
   });
 }

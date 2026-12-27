@@ -256,7 +256,7 @@ export interface SitemapOptions {
   pauseMs: number;
 }
 
-const COMMON_SITEMAPS = ["/sitemap.xml", "/sitemap_index.xml", "/wp-sitemap.xml"];
+const COMMON_SITEMAPS = ["/sitemap.xml", "/sitemap_index.xml", "/sitemap-index.xml", "/wp-sitemap.xml"];
 const MAX_SITEMAP_FILES = 10;
 const MAX_SITEMAP_PAGES = 5_000;
 const MAX_SITEMAP_CHARACTERS = 20_000_000;

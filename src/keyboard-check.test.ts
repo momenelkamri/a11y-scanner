@@ -61,6 +61,37 @@ test("flags a possible focus trap for manual verification", async () => {
   assert.equal(log.stops.at(-1)?.target[0], SHOP_KEYBOARD.focusTrap.selector);
 });
 
+test("walks through the controls of a player without calling it a focus trap", async () => {
+  // One second of silence, so the player has working controls.
+  const wav = Buffer.alloc(44 + 8_000, 128);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + 8_000, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8_000, 24);
+  wav.writeUInt32LE(8_000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(8_000, 40);
+  const source = `data:audio/wav;base64,${wav.toString("base64")}`;
+  const page = await browser.newPage();
+  try {
+    for (const name of ["video", "audio"]) {
+      await page.setContent(`<a href="#a">Voor</a><${name} controls src="${source}" style="width: 400px; height: 200px"></${name}><a href="#b">Na</a>`);
+      await page.waitForFunction((player) => (document.querySelector(player) as HTMLMediaElement).readyState > 0, name);
+      const { log, findings } = await checkKeyboard(page, { maxTabStops: 60 });
+      assert.equal(log.ending, "end", name);
+      assert.deepEqual(log.stops.map(({ target }) => target[0]), ["a:nth-of-type(1)", name, "a:nth-of-type(2)"]);
+      assert.ok(findings.every(({ ruleId }) => ruleId !== FOCUS_TRAP_RULE));
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test("stops at the limit and finds nothing on a page without problems", async () => {
   const limited = await check("/producten", 3);
   assert.equal(limited.log.ending, "limit");

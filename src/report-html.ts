@@ -427,9 +427,9 @@ export function renderReportHtml(input: ReportInput): string {
       sections: [
         { id: "overview", title: t.overview, content: renderOverview(input, t), newPage: true },
         { id: "problems", title: t.problems, content: groups(model.failures, t.problemsIntro, model.scannedPages === 0 ? t.noConclusion : t.noProblems), newPage: true },
-        { id: "reviews", title: t.reviews, content: groups(model.reviews, t.reviewsIntro, t.noReviews), newPage: true },
+        { id: "reviews", title: t.reviews, content: groups(model.reviews, t.reviewsIntro, t.noReviews), newPage: model.reviews.length > 0 },
         { id: "manual", title: t.manual, content: renderManual(input, t), newPage: true },
-        { id: "best-practices", title: t.bestPractices, content: groups(model.bestPractices, t.bestPracticesIntro, t.noBestPractices), newPage: true },
+        { id: "best-practices", title: t.bestPractices, content: groups(model.bestPractices, t.bestPracticesIntro, t.noBestPractices), newPage: model.bestPractices.length > 0 },
         { id: "preview", title: t.preview, content: groups(model.wcag22, t.previewIntro, t.noPreview), newPage: false },
         { id: "pages", title: t.pages, content: renderPages(input, t), newPage: true },
         { id: "about", title: t.about, content: renderAbout(input, t), newPage: true },
