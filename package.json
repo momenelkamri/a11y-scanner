@@ -2,7 +2,12 @@
   "name": "accessibility-scanner",
   "version": "0.1.0",
   "private": true,
-  "description": "A one-page accessibility scanner powered by Playwright and axe-core.",
+  "description": "Scans websites for accessibility problems with Playwright and axe-core and creates Dutch or English reports.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/momenelkamri/a11y-scanner.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=20"

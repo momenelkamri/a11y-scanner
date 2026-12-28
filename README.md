@@ -4,6 +4,28 @@ A TypeScript CLI that scans a website with Playwright and axe-core and makes a
 Dutch or English report for the client. It detects only issues that automated
 testing can find; it is not a complete WCAG compliance checker.
 
+## What it does
+
+- Crawls a site and scans each page at desktop and phone width.
+- Scans menus, modals and multi-step flows that you configure, without
+  submitting forms.
+- Walks pages with the Tab key and flags possible focus problems for review.
+- Combines automated findings with a guided manual check.
+- Makes HTML and PDF reports, with a part for the organisation and a part for
+  developers.
+- Compares scans, and only calls a problem resolved when every place it was
+  found has been scanned again.
+
+To see a sample report, scan the included test shop. After the setup below, run
+these in two terminals:
+
+```bash
+npm run testsite -- --no-cookies
+npm run scan -- http://127.0.0.1:4173/producten --allow-local --out reports/sample
+```
+
+Then open `rapport.html` in the new folder under `reports/sample`.
+
 ## Setup
 
 ```bash
@@ -357,3 +379,15 @@ fixtures do not test changing application states, full keyboard workflows,
 focus order, assistive technology output, whether alternative text is
 meaningful, or whether content and instructions make sense in context. A clean
 fixture or a passing automated summary is not a WCAG conformance claim.
+
+## Contributing
+
+Issues and pull requests are welcome. For a wrong or missing finding, include
+the rule ID and a small HTML example. Do not post reports or data of clients.
+
+Before you open a pull request, run `npm run typecheck`, `npm run lint` and
+`npm test`. See [AGENTS.md](AGENTS.md) for the project structure and code style.
+
+## License
+
+[MIT](LICENSE)
