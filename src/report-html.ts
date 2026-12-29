@@ -126,7 +126,7 @@ tbody th { font-weight: 500; } .question { font-weight: 400; } tr { break-inside
   main, .cover { max-width: none; padding: 0; } .skip, .end { display: none; }
   .cover { break-after: page; } .cover h1 { font-size: 46pt; margin-top: 56mm; }
   main > section { margin-top: 14mm; } h2 { font-size: 21pt; margin-bottom: 4mm; } h3 { font-size: 14pt; margin-top: 7mm; } #problems ~ .rule:first-of-type > h3 { margin-top: 6mm; } .rule > h3 { font-size: 16pt; margin-top: 9mm; } h4 { font-size: 10.5pt; margin-top: 4mm; } .facts { margin: 2.5mm 0 3mm; padding: 2mm 0; }
-  p { max-width: 88ch; } .part, h2, h3, h4, h5, caption, .facts, .kind { break-after: avoid; } main > .new-page { break-before: page; margin-top: 0; } p, li { orphans: 3; widows: 3; }
+  p { max-width: 88ch; } .part, h2, h3, h4, h5, caption, .facts, .kind { break-after: avoid; } .keep { break-inside: avoid; } main > .new-page { break-before: page; margin-top: 0; } p, li { orphans: 3; widows: 3; }
   .figures, .notice, .plan, #about ~ ul { break-inside: avoid; } .figures { margin: 4mm 0; }
   #summary ~ h3 { margin-top: 6mm; }
   .issue { margin: 4mm 0; padding: 3.5mm; } .issue ul { padding-left: 16px; }
@@ -231,14 +231,14 @@ function renderGroup(group: RuleGroup, input: ReportInput, t: ReportTexts): Safe
   const others = group.issues.slice(DETAILED_ISSUES);
   const omitted = others.length - LISTED_ISSUES;
   return html`<section class="rule">
-<h3 id="${groupId(group)}">${group.text.title}</h3>
+<div class="keep"><h3 id="${groupId(group)}">${group.text.title}</h3>
 <dl class="facts">
 <div><dt>${t.impactLabel}</dt><dd>${impactBadge(group.impact, t)}${group.outcome === "review" && html` <span class="badge verify">${t.toVerify}</span>`}</dd></div>
 <div><dt>${t.effortLabel}</dt><dd>${t.effort[group.effort ?? "unknown"]}</dd></div>
 <div><dt>${t.affectedPages}</dt><dd>${group.pageUrls.length} / ${scannedPages}</dd></div>
 ${group.criteria.length > 0 && html`<div><dt>${t.criterionLabel}</dt><dd>${group.criteria.map(({ id, level }) => `${id} (${t.level} ${level})`).join(", ")}</dd></div>`}
 </dl>
-<h4>${group.outcome === "review" ? t.solutionIfReal : t.solution}</h4><p>${group.text.fix}</p>
+<h4>${group.outcome === "review" ? t.solutionIfReal : t.solution}</h4><p>${group.text.fix}</p></div>
 ${group.example !== undefined && html`<div class="examples">
 <div><p>${t.before}</p><pre><code>${group.example.before}</code></pre></div>
 <div class="good"><p>${t.after}</p><pre><code>${group.example.after}</code></pre></div></div>`}

@@ -13,7 +13,7 @@ test("has a text for every axe rule that a scan can run", () => {
 });
 
 test("gives every text in both languages, with translated examples", () => {
-  const ids = [...axe.getRules(SCANNED_TAGS).map(({ ruleId }) => ruleId), "keyboard-focus-visible", "keyboard-focus-trap"]
+  const ids = [...axe.getRules(SCANNED_TAGS).map(({ ruleId }) => ruleId), "keyboard-focus-visible", "keyboard-focus-trap", "keyboard-focus-lost"]
     .filter(hasRuleText);
   for (const id of ids) {
     const nl = ruleText(id, "nl");

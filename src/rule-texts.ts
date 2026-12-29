@@ -1,4 +1,4 @@
-import { FOCUS_TRAP_RULE, FOCUS_VISIBLE_RULE } from "./keyboard-check.js";
+import { FOCUS_LOST_RULE, FOCUS_TRAP_RULE, FOCUS_VISIBLE_RULE } from "./keyboard-check.js";
 
 export type Language = "nl" | "en";
 
@@ -155,6 +155,10 @@ const RULES: Record<string, RuleEntry> = {
     ["Toetsenbord loopt mogelijk vast", "Met de Tab-toets kwam de scanner hier niet verder. Wie geen muis gebruikt, kan de rest van de pagina dan mogelijk niet bereiken.", "Controleer met Tab en Shift+Tab of u het onderdeel kunt verlaten. Onderschep de Tab-toets niet, behalve in een geopende modal die met Escape te sluiten is."],
     ["Keyboard may get stuck", "The scanner could not get past this point with the Tab key. People who do not use a mouse may be unable to reach the rest of the page.", "Check with Tab and Shift+Tab whether you can leave the element. Do not intercept the Tab key, except in an open modal that closes with Escape."],
     `field.addEventListener("keydown", (event) => {\n  if (event.key === "Tab") event.preventDefault();\n});`, `field.addEventListener("keydown", (event) => {\n  if (event.key === "Enter") send();\n});`),
+  [FOCUS_LOST_RULE]: rule("small",
+    ["Onderdeel mogelijk niet te gebruiken met toetsenbord", "Dit onderdeel raakte de focus kwijt zodra de scanner het met de Tab-toets bereikte. Wie geen muis gebruikt, kan het dan niet openen of bedienen.", "Ga met Tab naar het onderdeel en druk op Enter. Werkt dat niet, verwijder dan de code die de focus weghaalt, zoals blur() bij onfocus."],
+    ["Element may not work with a keyboard", "This element lost the focus as soon as the scanner reached it with the Tab key. People who do not use a mouse then cannot open or operate it.", "Go to the element with Tab and press Enter. If that does not work, remove the code that takes the focus away, such as blur() in onfocus."],
+    `<a href="/[nieuws|news]" onfocus="this.blur()">[Nieuws|News]</a>`, `<a href="/[nieuws|news]">[Nieuws|News]</a>`),
   "scrollable-region-focusable": rule("small",
     ["Schuifbaar deel niet bereikbaar met toetsenbord", "Dit deel van de pagina kan alleen met een muis of vinger worden verschoven. Toetsenbordgebruikers missen een deel van de inhoud.", "Maak het schuifbare element bereikbaar met tabindex=\"0\" en geef het een naam."],
     ["Scrollable area not reachable by keyboard", "This part of the page can only be scrolled with a mouse or finger. Keyboard users miss some of the content.", "Make the scrollable element reachable with tabindex=\"0\" and give it a name."],
@@ -459,6 +463,10 @@ const CONFIRMED_TEXTS: Record<string, Record<Language, RuleText>> = {
   [FOCUS_VISIBLE_RULE]: {
     nl: { title: "Toetsenbordfocus niet zichtbaar", explanation: "Wie met het toetsenbord werkt, kan hier niet zien welk onderdeel actief is.", fix: "Voeg een duidelijke focusstijl toe met :focus-visible." },
     en: { title: "Keyboard focus not visible", explanation: "People who use a keyboard cannot see which element is active here.", fix: "Add a clear focus style with :focus-visible." },
+  },
+  [FOCUS_LOST_RULE]: {
+    nl: { title: "Onderdeel niet te gebruiken met toetsenbord", explanation: "Dit onderdeel verliest de focus zodra iemand het met de Tab-toets bereikt. Wie geen muis gebruikt, kan het niet openen of bedienen.", fix: "Verwijder de code die de focus weghaalt, zoals blur() bij onfocus." },
+    en: { title: "Element does not work with a keyboard", explanation: "This element loses the focus as soon as someone reaches it with the Tab key. People who do not use a mouse cannot open or operate it.", fix: "Remove the code that takes the focus away, such as blur() in onfocus." },
   },
   [FOCUS_TRAP_RULE]: {
     nl: { title: "Toetsenbord loopt vast", explanation: "Met de Tab-toets is dit onderdeel niet te verlaten. Wie geen muis gebruikt, kan de rest van de pagina niet bereiken.", fix: "Onderschep de Tab-toets niet, behalve in een geopende modal die met Escape te sluiten is." },
