@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { chromium, type Browser } from "playwright";
 import { SHOP_KEYBOARD, startShop, type ShopServer } from "./fixtures/shop.js";
-import { FOCUS_TRAP_RULE, FOCUS_VISIBLE_RULE, checkKeyboard } from "./keyboard-check.js";
+import { FOCUS_LOST_RULE, FOCUS_TRAP_RULE, FOCUS_VISIBLE_RULE, checkKeyboard } from "./keyboard-check.js";
 import { findingSchema, keyboardLogSchema } from "./scan-model.js";
 
 let shop: ShopServer;
@@ -87,6 +87,30 @@ test("walks through the controls of a player without calling it a focus trap", a
       assert.deepEqual(log.stops.map(({ target }) => target[0]), ["a:nth-of-type(1)", name, "a:nth-of-type(2)"]);
       assert.ok(findings.every(({ ruleId }) => ruleId !== FOCUS_TRAP_RULE));
     }
+  } finally {
+    await page.close();
+  }
+});
+
+test("flags elements that drop the focus and keeps walking after them", async () => {
+  const page = await browser.newPage();
+  try {
+    // The W3C demo of an inaccessible site does this with its whole menu.
+    await page.setContent(`<a id="voor" href="#a">Voor</a>
+      <a id="menu" href="#b" onfocus="blur();">Menu</a><a id="nieuws" href="#c" onfocus="this.blur()">Nieuws</a>
+      <a id="na" href="#d">Na</a><x-knop></x-knop>
+      <script>
+        const root = document.querySelector("x-knop").attachShadow({ mode: "open" });
+        root.innerHTML = '<button id="binnen">Binnen</button>';
+        root.firstChild.addEventListener("focus", (event) => event.target.blur());
+      </script>`);
+    const { log, findings } = await checkKeyboard(page, { maxTabStops: 60 });
+    log.stops.forEach((stop) => assert.ok(stop.target.length > 0));
+    assert.equal(log.ending, "end");
+    assert.deepEqual(log.stops.map(({ target }) => target.flat().join(" ")), ["#voor", "#menu", "#nieuws", "#na", "x-knop #binnen"]);
+    assert.deepEqual(findings.map(({ ruleId, outcome }) => `${ruleId} ${outcome}`), [`${FOCUS_LOST_RULE} review`]);
+    assert.deepEqual(findings[0].nodes.map(({ target }) => target.flat().join(" ")), ["#menu", "#nieuws", "x-knop #binnen"]);
+    findingSchema.parse(findings[0]);
   } finally {
     await page.close();
   }

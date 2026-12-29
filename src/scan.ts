@@ -136,12 +136,19 @@ export async function scanSite(
         if (number > 0) {
           await delay(config.pauseMs);
         }
-        const run = await scanPage(session, url, viewport, config, {
+        const scan = (): Promise<PageRun> => scanPage(session, url, viewport, config, {
           ...(named === undefined
             ? { onLinks: (links: string[]) => links.forEach((link) => queue.add(link, "link")) }
             : {}),
           screenshots,
         });
+        let run = await scan();
+        if (gaveNoAnswer(run)) {
+          // Often a hiccup of the server or the connection.
+          await delay(config.pauseMs);
+          run = await scan();
+          run.warnings.push("De pagina gaf de eerste keer geen antwoord en is daarom een tweede keer geopend.");
+        }
         runs.push(run);
         if (source === "start" && run.finalUrl !== null) {
           // A redirect to "www." or https moves the whole site.
@@ -208,6 +215,10 @@ export async function scanSite(
   } finally {
     await session.close();
   }
+}
+
+function gaveNoAnswer(run: PageRun): boolean {
+  return run.status === "unreliable" && run.reason === "timeout" && run.httpStatus === null;
 }
 
 /** Stores a flow step with the page it led to, and returns the address of that page. */

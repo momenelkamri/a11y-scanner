@@ -305,10 +305,12 @@ export interface ShopOptions {
   port?: number;
   cookieBanner?: boolean;
   sitemap?: boolean;
+  /** Path that gives no answer to the first request. */
+  silentOnce?: string;
 }
 
 export async function startShop(options: ShopOptions = {}): Promise<ShopServer> {
-  const { port = 0, cookieBanner = true, sitemap = true } = options;
+  const { port = 0, cookieBanner = true, sitemap = true, silentOnce } = options;
   const writes: string[] = [];
   const requests: string[] = [];
 
@@ -324,7 +326,7 @@ export async function startShop(options: ShopOptions = {}): Promise<ShopServer> 
     if (request.method !== "GET" && request.method !== "HEAD") {
       writes.push(`${request.method} ${pathname}`);
       send(200, layout("Ontvangen", "<h1>Ontvangen</h1>"));
-    } else if (path === "/hangt") {
+    } else if (path === "/hangt" || (path === silentOnce && requests.filter((entry) => entry === pathname).length === 1)) {
       // Deliberately never answered.
     } else if (path === "/botcontrole" || path === "/botcontrole-200") {
       send(path === "/botcontrole" ? 403 : 200, BOT_PAGE);

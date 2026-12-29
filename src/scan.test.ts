@@ -164,6 +164,15 @@ test("walks through a flow in one window and stores each step with its page", as
   }
 });
 
+test("opens a page again that gave no answer the first time", async (t) => {
+  const shop = await startShop({ cookieBanner: false, silentOnce: "/contact" });
+  t.after(() => shop.close());
+  const config = parseConfig({ pauseMs: 0, navigationTimeoutMs: 3_000, keyboard: { enabled: false } });
+  const { pages: [{ runs }] } = await scanSite(`${shop.origin}/contact`, config, { policy: allowLocalTarget(shop.origin), only: [] });
+  assert.deepEqual(runs.map(({ status, warnings }) => [status, warnings.length]), [["ok", 1], ["ok", 0]]);
+  assert.match(runs[0].warnings[0], /tweede keer geopend/);
+});
+
 test("explains wrong arguments", async () => {
   await assert.rejects(main([]), /Geef precies één adres op/);
   await assert.rejects(main(["https://example.com", "/contact"]), /of meer adressen met --only/);
